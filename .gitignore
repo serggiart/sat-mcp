@@ -1,0 +1,32 @@
+# .NET build artifacts
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+coverage/
+*.nupkg
+*.snupkg
+
+# IDE & OS
+.DS_Store
+._*
+.idea/
+.vscode/
+
+# SAT / Fiscal Security (LFPDPPP Zero-Trust)
+*.cer
+*.key
+*.pfx
+*.p12
+*.pem
+.env
+.env.*
+appsettings.Local.json
+appsettings.*.local.json
+secrets.json
+private-xml/
+real-cfdi/

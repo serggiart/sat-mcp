@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SATPort.Mcp.Application/SATPort.Mcp.Application.csproj" />
+    <Project Path="src/SATPort.Mcp.Domain/SATPort.Mcp.Domain.csproj" />
+    <Project Path="src/SATPort.Mcp.Infrastructure/SATPort.Mcp.Infrastructure.csproj" />
+    <Project Path="src/SATPort.Mcp.Server.Stdio/SATPort.Mcp.Server.Stdio.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SATPort.Mcp.UnitTests/SATPort.Mcp.UnitTests.csproj" />
+  </Folder>
+</Solution>

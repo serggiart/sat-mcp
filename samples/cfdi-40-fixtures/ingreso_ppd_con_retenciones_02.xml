@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4"
+                  xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital"
+                  Version="4.0"
+                  Serie="A"
+                  Folio="1002"
+                  Fecha="2026-11-18T14:15:00"
+                  FormaPago="99"
+                  SubTotal="25000.00"
+                  Moneda="MXN"
+                  Total="23833.33"
+                  TipoDeComprobante="I"
+                  Exportacion="01"
+                  MetodoPago="PPD"
+                  LugarExpedicion="06600">
+  <cfdi:Emisor Rfc="GODE561231GR8" Nombre="ERNESTO GOMEZ DELGADO" RegimenFiscal="612" />
+  <cfdi:Receptor Rfc="URE180429TM6" Nombre="UNIVERSIDAD ROBOTICA ESPANOLA" DomicilioFiscalReceptor="65000" RegimenFiscalReceptor="601" UsoCFDI="G03" />
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="84111500" Cantidad="1" ClaveUnidad="E48" Descripcion="Honorarios profesionales contables" ValorUnitario="25000.00" Importe="25000.00" ObjetoImp="02">
+      <cfdi:Impuestos>
+        <cfdi:Traslados>
+          <cfdi:Traslado Base="25000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="4000.00" />
+        </cfdi:Traslados>
+        <cfdi:Retenciones>
+          <cfdi:Retencion Base="25000.00" Impuesto="001" TipoFactor="Tasa" TasaOCuota="0.100000" Importe="2500.00" />
+          <cfdi:Retencion Base="25000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.106667" Importe="2666.67" />
+        </cfdi:Retenciones>
+      </cfdi:Impuestos>
+    </cfdi:Concepto>
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosRetenidos="5166.67" TotalImpuestosTrasladados="4000.00">
+    <cfdi:Retenciones>
+      <cfdi:Retencion Impuesto="001" Importe="2500.00" />
+      <cfdi:Retencion Impuesto="002" Importe="2666.67" />
+    </cfdi:Retenciones>
+    <cfdi:Traslados>
+      <cfdi:Traslado Base="25000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="4000.00" />
+    </cfdi:Traslados>
+  </cfdi:Impuestos>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital Version="1.1" UUID="22222222-2222-4222-8222-222222222222" FechaTimbrado="2026-11-18T14:16:00" RfcProvCertif="SAT970701NN3" />
+  </cfdi:Complemento>
+</cfdi:Comprobante>

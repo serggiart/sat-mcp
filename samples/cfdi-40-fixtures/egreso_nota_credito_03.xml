@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4"
+                  xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital"
+                  Version="4.0"
+                  Serie="NC"
+                  Folio="501"
+                  Fecha="2026-11-20T09:00:00"
+                  FormaPago="03"
+                  SubTotal="2000.00"
+                  Moneda="MXN"
+                  Total="2320.00"
+                  TipoDeComprobante="E"
+                  Exportacion="01"
+                  MetodoPago="PUE"
+                  LugarExpedicion="06600">
+  <cfdi:Emisor Rfc="EKU9003173C9" Nombre="ESCUELA KEMPER URGATE" RegimenFiscal="601" />
+  <cfdi:Receptor Rfc="URE180429TM6" Nombre="UNIVERSIDAD ROBOTICA ESPANOLA" DomicilioFiscalReceptor="65000" RegimenFiscalReceptor="601" UsoCFDI="G02" />
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="84111506" Cantidad="1" ClaveUnidad="ACT" Descripcion="Descuento sobre factura A-1001" ValorUnitario="2000.00" Importe="2000.00" ObjetoImp="02" />
+  </cfdi:Conceptos>
+  <cfdi:Impuestos TotalImpuestosTrasladados="320.00">
+    <cfdi:Traslados>
+      <cfdi:Traslado Base="2000.00" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="320.00" />
+    </cfdi:Traslados>
+  </cfdi:Impuestos>
+  <cfdi:Complemento>
+    <tfd:TimbreFiscalDigital Version="1.1" UUID="33333333-3333-4333-8333-333333333333" FechaTimbrado="2026-11-20T09:01:00" RfcProvCertif="SAT970701NN3" />
+  </cfdi:Complemento>
+</cfdi:Comprobante>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4"
+                  xmlns:pago20="http://www.sat.gob.mx/Pagos20"
+                  xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital"
+                  Version="4.0"
+                  Serie="P"
+                  Folio="701"
+                  Fecha="2026-11-25T16:00:00"
+                  SubTotal="0"
+                  Moneda="XXX"
+                  Total="0"
+                  TipoDeComprobante="P"
+                  Exportacion="01"
+                  LugarExpedicion="06600">
+  <cfdi:Emisor Rfc="GODE561231GR8" Nombre="ERNESTO GOMEZ DELGADO" RegimenFiscal="612" />
+  <cfdi:Receptor Rfc="URE180429TM6" Nombre="UNIVERSIDAD ROBOTICA ESPANOLA" DomicilioFiscalReceptor="65000" RegimenFiscalReceptor="601" UsoCFDI="CP01" />
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="84111506" Cantidad="1" ClaveUnidad="ACT" Descripcion="Pago" ValorUnitario="0" Importe="0" ObjetoImp="01" />
+  </cfdi:Conceptos>
+  <cfdi:Complemento>
+    <pago20:Pagos Version="2.0">
+      <pago20:Totales TotalRetencionesIVA="1118.88" TotalRetencionesISR="1048.95" TotalTrasladosBaseIVA16="10489.51" TotalTrasladosImpuestoIVA16="1678.32" MontoTotalPagos="10000.00" />
+      <pago20:Pago FechaPago="2026-11-25T15:30:00" FormaDePagoP="03" MonedaP="MXN" TipoCambioP="1" Monto="10000.00">
+        <pago20:DoctoRelacionado IdDocumento="22222222-2222-4222-8222-222222222222" Serie="A" Folio="1002" MonedaDR="MXN" EquivalenciaDR="1" NumParcialidad="1" ImpSaldoAnt="23833.33" ImpPagado="10000.00" ImpSaldoInsoluto="13833.33" ObjetoImpDR="02" />
+      </pago20:Pago>
+    </pago20:Pagos>
+    <tfd:TimbreFiscalDigital Version="1.1" UUID="44444444-4444-4444-8444-444444444444" FechaTimbrado="2026-11-25T16:01:00" RfcProvCertif="SAT970701NN3" />
+  </cfdi:Complemento>
+</cfdi:Comprobante>

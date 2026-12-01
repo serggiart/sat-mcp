@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4"
+                  xmlns:nomina12="http://www.sat.gob.mx/nomina12"
+                  xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital"
+                  Version="4.0"
+                  Serie="NOM"
+                  Folio="9001"
+                  Fecha="2026-11-30T12:00:00"
+                  SubTotal="15000.00"
+                  Descuento="2150.50"
+                  Moneda="MXN"
+                  Total="12849.50"
+                  TipoDeComprobante="N"
+                  Exportacion="01"
+                  MetodoPago="PUE"
+                  LugarExpedicion="65000">
+  <cfdi:Emisor Rfc="URE180429TM6" Nombre="UNIVERSIDAD ROBOTICA ESPANOLA" RegimenFiscal="601" />
+  <cfdi:Receptor Rfc="CACX7605101P8" Nombre="XOCHILT CASAS CHAVEZ" DomicilioFiscalReceptor="65000" RegimenFiscalReceptor="605" UsoCFDI="CN01" />
+  <cfdi:Conceptos>
+    <cfdi:Concepto ClaveProdServ="84111505" Cantidad="1" ClaveUnidad="ACT" Descripcion="Pago de nomina" ValorUnitario="15000.00" Importe="15000.00" Descuento="2150.50" ObjetoImp="01" />
+  </cfdi:Conceptos>
+  <cfdi:Complemento>
+    <nomina12:Nomina Version="1.2" TipoNomina="O" FechaPago="2026-11-30" FechaInicialPago="2026-11-16" FechaFinalPago="2026-11-30" NumDiasPagados="15" TotalPercepciones="15000.00" TotalDeducciones="2150.50">
+      <nomina12:Deducciones TotalOtrasDeducciones="0.00" TotalImpuestosRetenidos="2150.50">
+        <nomina12:Deduccion TipoDeduccion="002" Clave="002" Concepto="ISR" Importe="2150.50" />
+      </nomina12:Deducciones>
+    </nomina12:Nomina>
+    <tfd:TimbreFiscalDigital Version="1.1" UUID="55555555-5555-4555-8555-555555555555" FechaTimbrado="2026-11-30T12:01:00" RfcProvCertif="SAT970701NN3" />
+  </cfdi:Complemento>
+</cfdi:Comprobante>
