@@ -74,4 +74,23 @@ public sealed class AllowedDirectoryGuardTests : IDisposable
 
         Assert.Throws<UnauthorizedAccessException>(() => guard.ValidateAndNormalizeDirectory(_allowedDir));
     }
+
+    [Fact]
+    public void ValidateAndNormalizeFile_PermiteArchivoAutorizadoYBloqueaTraversalOInexistente()
+    {
+        var validFile = Path.Combine(_nestedDir, "factura.xml");
+        File.WriteAllText(validFile, "<xml/>");
+        var siblingFile = Path.Combine(_siblingDir, "secreto.xml");
+        File.WriteAllText(siblingFile, "<xml/>");
+
+        var guard = new AllowedDirectoryGuard(new SatPortSecurityOptions
+        {
+            AllowedDirectories = [_allowedDir]
+        });
+
+        Assert.Equal(Path.GetFullPath(validFile), guard.ValidateAndNormalizeFile(validFile));
+        Assert.Throws<UnauthorizedAccessException>(() => guard.ValidateAndNormalizeFile(siblingFile));
+        Assert.Throws<FileNotFoundException>(() => guard.ValidateAndNormalizeFile(Path.Combine(_nestedDir, "no_existe.xml")));
+        Assert.Throws<ArgumentException>(() => guard.ValidateAndNormalizeFile(" "));
+    }
 }

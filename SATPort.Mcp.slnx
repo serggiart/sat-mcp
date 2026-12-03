@@ -6,6 +6,7 @@
     <Project Path="src/SATPort.Mcp.Server.Stdio/SATPort.Mcp.Server.Stdio.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/SATPort.Mcp.IntegrationTests/SATPort.Mcp.IntegrationTests.csproj" />
     <Project Path="tests/SATPort.Mcp.UnitTests/SATPort.Mcp.UnitTests.csproj" />
   </Folder>
 </Solution>
