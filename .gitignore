@@ -30,3 +30,6 @@ appsettings.*.local.json
 secrets.json
 private-xml/
 real-cfdi/
+
+# Commercial / Proprietary Business Strategy Docs (IP protection)
+Plan Maestro*.pdf
