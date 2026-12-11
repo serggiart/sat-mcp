@@ -1,29 +1,29 @@
 # SATPort.Mcp (`sat-mcp`)
 
-Servidor **Model Context Protocol (MCP)** local-first en **.NET 11 / C# 15** para auditoría técnica determinista de comprobantes **CFDI 4.0** y consultas de estatus ante el **SAT (México)**.
+Local-first **Model Context Protocol (MCP)** server in **.NET 11 / C# 15** for deterministic **CFDI 4.0** technical auditing and official **SAT (Mexico)** status verification.
 
-## Arquitectura Esencial (Clean Architecture)
+## Core Architecture (Clean Architecture)
 
-- **`SATPort.Mcp.Domain`:** Modelos inmutables en aritmética `decimal` exacta y catálogos SAT (cero dependencias externas).
-- **`SATPort.Mcp.Application`:** Parser *streaming* CFDI 4.0 y casos de uso de auditoría, conciliación y validación.
-- **`SATPort.Mcp.Infrastructure`:** Lectura segura de `.xml`/`.zip`, control de directorios permitidos y cliente SOAP resiliente.
-- **`SATPort.Mcp.Server.Stdio`:** Servidor MCP sobre `stdio` (JSON-RPC 2.0 puro en `stdout`, logs en `stderr`).
-- **`tests/`:** Pruebas unitarias y de integración E2E en `xUnit`.
+- **`SATPort.Mcp.Domain`:** Immutable models using exact `decimal` arithmetic and official SAT catalogs (zero external dependencies).
+- **`SATPort.Mcp.Application`:** Streaming CFDI 4.0 XML parser and audit, reconciliation, and validation use cases.
+- **`SATPort.Mcp.Infrastructure`:** Safe `.xml`/`.zip` file access, directory boundary enforcement, and resilient SOAP client.
+- **`SATPort.Mcp.Server.Stdio`:** MCP server over `stdio` (clean JSON-RPC 2.0 on `stdout`, logs on `stderr`).
+- **`tests/`:** Unit and end-to-end integration tests using `xUnit`.
 
-## Capacidades Principales
+## Key Capabilities
 
-- **Herramientas MCP:** auditoría masiva de carpetas `.xml`/`.zip`, conciliación `PPD` vs. complementos de pago `REP 2.0`, validación de coherencia fiscal Anexo 20 y verificación de estatus ante el SAT.
-- **Recursos y Prompts MCP:** exposición de catálogos fiscales de referencia y flujo guiado para pre-cierre mensual.
-- **Seguridad Local Zero-Trust:** aislamiento estricto por directorio (`SATPORT_ALLOWED_DIRECTORIES`), protección anti-XXE y anti-Zip Bomb, sin almacenar certificados `e.firma`/CSD.
+- **MCP Tools:** Batch `.xml`/`.zip` folder auditing, `PPD` vs. `REP 2.0` payment reconciliation, Annex 20 fiscal coherence checks, and SAT status verification.
+- **MCP Resources & Prompts:** Reference fiscal catalogs and guided monthly pre-close workflow.
+- **Zero-Trust Local Security:** Strict directory allowlisting (`SATPORT_ALLOWED_DIRECTORIES`), anti-XXE and anti-Zip Bomb protections, with no stored `e.firma`/CSD certificates.
 
-## Compilación y Pruebas
+## Build & Test
 
 ```zsh
 dotnet build SATPort.Mcp.slnx -c Release
 dotnet test SATPort.Mcp.slnx -c Release --no-build
 ```
 
-## Registro Básico en Cliente MCP (`mcp_config.json`)
+## Basic MCP Client Configuration (`mcp_config.json`)
 
 ```json
 {
@@ -31,14 +31,14 @@ dotnet test SATPort.Mcp.slnx -c Release --no-build
     "satport-mcp": {
       "command": "/usr/local/share/dotnet/dotnet",
       "args": [
-        "/RUTA/A/sat-mcp/src/SATPort.Mcp.Server.Stdio/bin/Release/net11.0/SATPort.Mcp.Server.Stdio.dll"
+        "/PATH/TO/sat-mcp/src/SATPort.Mcp.Server.Stdio/bin/Release/net11.0/SATPort.Mcp.Server.Stdio.dll"
       ],
       "env": {
-        "SATPORT_ALLOWED_DIRECTORIES": "/RUTA/A/TUS/CFDIS"
+        "SATPORT_ALLOWED_DIRECTORIES": "/PATH/TO/YOUR/CFDIS"
       }
     }
   }
 }
 ```
 
-> **Aviso:** Herramienta técnica de apoyo para pre-auditoría local; no sustituye el criterio ni el dictamen de un Contador Público Certificado.
+> **Disclaimer:** Technical support tool for local pre-auditing; it does not replace a Certified Public Accountant or formal tax filings before SAT.
