@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using SATPort.Mcp.Application.UseCases;
 
@@ -46,22 +47,30 @@ public sealed class SatComplianceTools(
             rutaDirectorio,
             rfcReceptor);
 
-        var resultado = conciliarPpdUseCase.Ejecutar(
-            rutaDirectorio: rutaDirectorio,
-            rfcReceptor: rfcReceptor,
-            cancellationToken: cancellationToken);
+        try
+        {
+            var resultado = conciliarPpdUseCase.Ejecutar(
+                rutaDirectorio: rutaDirectorio,
+                rfcReceptor: rfcReceptor,
+                cancellationToken: cancellationToken);
 
-        logger.LogInformation(
-            "Conciliación PPD completada en {ElapsedMs} ms: {Total} PPD ({SinRep} sin REP, {Parciales} parciales, {Liquidadas} liquidadas, {Sobrepago} sobrepago, {Alertas} alertas).",
-            resultado.TiempoProcesamientoMs,
-            resultado.TotalFacturasPpd,
-            resultado.TotalSinComplemento,
-            resultado.TotalPagosParciales,
-            resultado.TotalLiquidadas,
-            resultado.TotalConSobrepago,
-            resultado.Alertas.Count);
+            logger.LogInformation(
+                "Conciliación PPD completada en {ElapsedMs} ms: {Total} PPD ({SinRep} sin REP, {Parciales} parciales, {Liquidadas} liquidadas, {Sobrepago} sobrepago, {Alertas} alertas).",
+                resultado.TiempoProcesamientoMs,
+                resultado.TotalFacturasPpd,
+                resultado.TotalSinComplemento,
+                resultado.TotalPagosParciales,
+                resultado.TotalLiquidadas,
+                resultado.TotalConSobrepago,
+                resultado.Alertas.Count);
 
-        return JsonSerializer.Serialize(resultado, JsonOptions);
+            return JsonSerializer.Serialize(resultado, JsonOptions);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException or FileNotFoundException or ArgumentException)
+        {
+            logger.LogWarning("Conciliación PPD rechazada para '{Directorio}': {Mensaje}", rutaDirectorio, ex.Message);
+            throw new McpException(ex.Message, ex);
+        }
     }
 
     [McpServerTool(
@@ -72,26 +81,56 @@ public sealed class SatComplianceTools(
         Destructive = false,
         OpenWorld = false)]
     [Description(
-        "Audita determinísticamente un archivo XML CFDI 4.0 autorizado aplicando las reglas de negocio del Anexo 20 del SAT: " +
-        "versión 4.0 y timbre fiscal, matriz oficial UsoCFDI ↔ RegimenFiscalReceptor (CFDI40161), congruencia de tipo de persona " +
-        "del RFC, regla PUE con FormaPago distinta de 99, PPD con FormaPago estrictamente 99, invariantes de CFDI tipo P/N/T " +
-        "y cuadre aritmético exacto en decimal (tolerancia SAT 0.01).")]
+        "Audita determinísticamente un archivo .xml, un contenedor .zip o un directorio completo de CFDIs 4.0 autorizados " +
+        "aplicando las reglas de negocio del Anexo 20 del SAT: versión 4.0 y timbre fiscal, matriz oficial " +
+        "UsoCFDI ↔ RegimenFiscalReceptor (CFDI40161), congruencia de tipo de persona del RFC, regla PUE con FormaPago " +
+        "distinta de 99, PPD con FormaPago estrictamente 99, invariantes de CFDI tipo P/N/T y cuadre aritmético exacto " +
+        "en decimal (tolerancia SAT 0.01). Para un .xml devuelve el resultado individual; para un .zip o directorio devuelve " +
+        "el resumen agregado y la lista de resultados por archivo.")]
     public string ValidarCoherenciaFiscal(
-        [Description("Ruta absoluta del archivo .xml CFDI dentro de un directorio autorizado.")]
-        string rutaArchivoXml)
+        [Description("Ruta absoluta de un archivo .xml, un archivo .zip o un directorio autorizado dentro de SATPORT_ALLOWED_DIRECTORIES.")]
+        string rutaArchivoXml,
+        [Description("Si la ruta es un directorio, recorre también subcarpetas recursivamente. Por defecto true.")]
+        bool incluirSubcarpetas = true,
+        CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Validando coherencia fiscal Anexo 20 de '{Archivo}'", rutaArchivoXml);
+        logger.LogInformation("Validando coherencia fiscal Anexo 20 de '{Ruta}'", rutaArchivoXml);
 
-        var resultado = validarCoherenciaUseCase.Ejecutar(rutaArchivoXml);
+        try
+        {
+            var trimmed = rutaArchivoXml?.Trim() ?? string.Empty;
+            if (trimmed.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
+            {
+                var resultado = validarCoherenciaUseCase.Ejecutar(trimmed);
 
-        logger.LogInformation(
-            "Validación fiscal completada para '{Archivo}': EsCoherente={Coherente}, Errores={Errores}, Advertencias={Advertencias}.",
-            resultado.ArchivoValidado,
-            resultado.EsCoherente,
-            resultado.TotalErrores,
-            resultado.TotalAdvertencias);
+                logger.LogInformation(
+                    "Validación fiscal completada para '{Archivo}': EsCoherente={Coherente}, Errores={Errores}, Advertencias={Advertencias}.",
+                    resultado.ArchivoValidado,
+                    resultado.EsCoherente,
+                    resultado.TotalErrores,
+                    resultado.TotalAdvertencias);
 
-        return JsonSerializer.Serialize(resultado, JsonOptions);
+                return JsonSerializer.Serialize(resultado, JsonOptions);
+            }
+
+            var lote = validarCoherenciaUseCase.EjecutarLote(trimmed, incluirSubcarpetas, cancellationToken);
+
+            logger.LogInformation(
+                "Validación fiscal por lote completada para '{Ruta}' en {ElapsedMs} ms: {Coherentes}/{Total} coherentes ({Errores} errores, {Advertencias} advertencias).",
+                lote.RutaValidada,
+                lote.TiempoProcesamientoMs,
+                lote.TotalCoherentes,
+                lote.TotalArchivosEvaluados,
+                lote.TotalErrores,
+                lote.TotalAdvertencias);
+
+            return JsonSerializer.Serialize(lote, JsonOptions);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException or FileNotFoundException or ArgumentException)
+        {
+            logger.LogWarning("Validación fiscal rechazada para '{Ruta}': {Mensaje}", rutaArchivoXml, ex.Message);
+            throw new McpException(ex.Message, ex);
+        }
     }
 
     [McpServerTool(
@@ -124,17 +163,25 @@ public sealed class SatComplianceTools(
             rfcReceptor,
             total);
 
-        var resultado = await verificarEstatusSatUseCase
-            .EjecutarAsync(uuid, rfcEmisor, rfcReceptor, total, cancellationToken)
-            .ConfigureAwait(false);
+        try
+        {
+            var resultado = await verificarEstatusSatUseCase
+                .EjecutarAsync(uuid, rfcEmisor, rfcReceptor, total, cancellationToken)
+                .ConfigureAwait(false);
 
-        logger.LogInformation(
-            "Consulta SAT completada para UUID {Uuid}: ConsultaExitosa={Exitosa}, Estado={Estado}, EFOS={Efos}.",
-            resultado.Uuid,
-            resultado.ConsultaExitosa,
-            resultado.Estado,
-            resultado.ValidacionEfos ?? "(n/a)");
+            logger.LogInformation(
+                "Consulta SAT completada para UUID {Uuid}: ConsultaExitosa={Exitosa}, Estado={Estado}, EFOS={Efos}.",
+                resultado.Uuid,
+                resultado.ConsultaExitosa,
+                resultado.Estado,
+                resultado.ValidacionEfos ?? "(n/a)");
 
-        return JsonSerializer.Serialize(resultado, JsonOptions);
+            return JsonSerializer.Serialize(resultado, JsonOptions);
+        }
+        catch (ArgumentException ex)
+        {
+            logger.LogWarning("Consulta SAT rechazada para UUID {Uuid}: {Mensaje}", uuid, ex.Message);
+            throw new McpException(ex.Message, ex);
+        }
     }
 }

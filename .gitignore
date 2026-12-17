@@ -30,6 +30,15 @@ appsettings.*.local.json
 secrets.json
 private-xml/
 real-cfdi/
+cfdis-prueba/
+**/cfdis-prueba/
+*.zip
+*.pdf
+*.req
+*.csd
+*.xml
+!samples/**/*.xml
+!tests/**/*.xml
 
 # Advanced internal docs & commercial strategy (IP protection)
 docs/

@@ -242,6 +242,44 @@ public sealed class ValidarCoherenciaFiscalUseCaseTests
         }
     }
 
+    [Fact]
+    public void EjecutarLote_DirectorioYZip_EvaluaTodosLosXmlYBloqueaRutaNoAutorizada()
+    {
+        var fixturesDir = GetBaseFixturesDir();
+        var tempDir = Path.Combine(Path.GetTempPath(), $"satport_lote_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var zipPath = Path.Combine(tempDir, "lote.zip");
+            System.IO.Compression.ZipFile.CreateFromDirectory(fixturesDir, zipPath);
+            var txtPath = Path.Combine(tempDir, "notas.txt");
+            File.WriteAllText(txtPath, "hola");
+
+            var secOpts = new SatPortSecurityOptions { AllowedDirectories = [tempDir] };
+            var useCase = new ValidarCoherenciaFiscalUseCase(
+                new AllowedDirectoryGuard(secOpts),
+                new Cfdi40XmlParser(),
+                new SATPort.Mcp.Infrastructure.FileSystem.FileSystemCfdiReader(secOpts));
+
+            var resZip = useCase.EjecutarLote(zipPath);
+            Assert.Equal(5, resZip.TotalArchivosEvaluados);
+            Assert.Equal(5, resZip.TotalCoherentes);
+            Assert.Equal(0, resZip.TotalIncoherentes);
+            Assert.Equal(0, resZip.TotalErrores);
+
+            var resDir = useCase.EjecutarLote(tempDir, incluirSubcarpetas: true);
+            Assert.Equal(5, resDir.TotalArchivosEvaluados);
+            Assert.Equal(5, resDir.TotalCoherentes);
+
+            Assert.Throws<ArgumentException>(() => useCase.EjecutarLote(txtPath));
+            Assert.Throws<UnauthorizedAccessException>(() => useCase.EjecutarLote(fixturesDir));
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static CfdiComprobante CreateBaseCfdi(
         string version = "4.0",
         string? uuid = "11111111-1111-4111-8111-111111111111",

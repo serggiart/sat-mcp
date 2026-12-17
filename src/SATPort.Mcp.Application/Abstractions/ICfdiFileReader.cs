@@ -13,4 +13,10 @@ public interface ICfdiFileReader
         Action<string, Stream> onXmlStream,
         Action<ArchivoCfdiError> onError,
         CancellationToken cancellationToken = default);
+
+    void EnumerateZipXmlSources(
+        string normalizedZipFile,
+        Action<string, Stream> onXmlStream,
+        Action<ArchivoCfdiError> onError,
+        CancellationToken cancellationToken = default);
 }

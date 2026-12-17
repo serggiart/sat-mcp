@@ -28,3 +28,13 @@ public sealed record ValidacionCoherenciaResultado(
     int TotalErrores,
     int TotalAdvertencias,
     IReadOnlyList<HallazgoCoherenciaFiscal> Hallazgos);
+
+public sealed record ValidacionCoherenciaLoteResultado(
+    string RutaValidada,
+    int TotalArchivosEvaluados,
+    int TotalCoherentes,
+    int TotalIncoherentes,
+    int TotalErrores,
+    int TotalAdvertencias,
+    long TiempoProcesamientoMs,
+    IReadOnlyList<ValidacionCoherenciaResultado> Resultados);

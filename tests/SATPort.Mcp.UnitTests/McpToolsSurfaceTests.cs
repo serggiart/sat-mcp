@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol;
 using SATPort.Mcp.Application.Parsers;
 using SATPort.Mcp.Application.UseCases;
 using SATPort.Mcp.Infrastructure.FileSystem;
@@ -53,7 +54,7 @@ public sealed class McpToolsSurfaceTests
         using var httpClient = new HttpClient(new StubHandler(soapOk));
         var complianceTools = new SatComplianceTools(
             new ConciliarPpdComplementosUseCase(guard, reader, parser),
-            new ValidarCoherenciaFiscalUseCase(guard, parser),
+            new ValidarCoherenciaFiscalUseCase(guard, parser, reader),
             new VerificarEstatusSatUseCase(
                 new SatConsultaSoapClient(httpClient, new SatConsultaOptions(), NullLogger<SatConsultaSoapClient>.Instance)),
             NullLogger<SatComplianceTools>.Instance);
@@ -76,6 +77,21 @@ public sealed class McpToolsSurfaceTests
         {
             Assert.True(doc.RootElement.GetProperty("esVigente").GetBoolean());
         }
+
+        // Validación por directorio completo vía validar_coherencia_fiscal
+        var loteJson = complianceTools.ValidarCoherenciaFiscal(dir, incluirSubcarpetas: true);
+        using (var doc = JsonDocument.Parse(loteJson))
+        {
+            Assert.Equal(5, doc.RootElement.GetProperty("totalArchivosEvaluados").GetInt32());
+            Assert.Equal(5, doc.RootElement.GetProperty("totalCoherentes").GetInt32());
+        }
+
+        // Mensaje claro McpException ante rutas bloqueadas (Path Traversal)
+        var exAudit = Assert.Throws<McpException>(() => auditTools.AuditarCarpetaCfdi("/etc"));
+        Assert.Contains("Acceso denegado", exAudit.Message, StringComparison.OrdinalIgnoreCase);
+
+        var exCoh = Assert.Throws<McpException>(() => complianceTools.ValidarCoherenciaFiscal("/etc/passwd"));
+        Assert.Contains("Acceso denegado", exCoh.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class StubHandler(string body) : HttpMessageHandler

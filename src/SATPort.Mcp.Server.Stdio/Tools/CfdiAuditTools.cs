@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using SATPort.Mcp.Application.UseCases;
 
@@ -46,19 +47,27 @@ public sealed class CfdiAuditTools(
             incluirSubcarpetas,
             rfcContribuyente ?? "(todos)");
 
-        var resultado = auditarCarpetaUseCase.Ejecutar(
-            rutaDirectorio: rutaDirectorio,
-            incluirSubcarpetas: incluirSubcarpetas,
-            rfcContribuyente: rfcContribuyente,
-            cancellationToken: cancellationToken);
+        try
+        {
+            var resultado = auditarCarpetaUseCase.Ejecutar(
+                rutaDirectorio: rutaDirectorio,
+                incluirSubcarpetas: incluirSubcarpetas,
+                rfcContribuyente: rfcContribuyente,
+                cancellationToken: cancellationToken);
 
-        logger.LogInformation(
-            "Auditoría completada en {ElapsedMs} ms: {Escaneados} archivos, {Validos} CFDI 4.0 válidos, {Errores} incidencias.",
-            resultado.TiempoProcesamientoMs,
-            resultado.TotalArchivosEscaneados,
-            resultado.TotalValidosCfdi40,
-            resultado.TotalErroresEstructurales);
+            logger.LogInformation(
+                "Auditoría completada en {ElapsedMs} ms: {Escaneados} archivos, {Validos} CFDI 4.0 válidos, {Errores} incidencias.",
+                resultado.TiempoProcesamientoMs,
+                resultado.TotalArchivosEscaneados,
+                resultado.TotalValidosCfdi40,
+                resultado.TotalErroresEstructurales);
 
-        return JsonSerializer.Serialize(resultado, JsonOptions);
+            return JsonSerializer.Serialize(resultado, JsonOptions);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException or FileNotFoundException or ArgumentException)
+        {
+            logger.LogWarning("Auditoría CFDI rechazada para '{Directorio}': {Mensaje}", rutaDirectorio, ex.Message);
+            throw new McpException(ex.Message, ex);
+        }
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using SATPort.Mcp.Application.Abstractions;
 using SATPort.Mcp.Domain.Catalogos;
 using SATPort.Mcp.Domain.Models;
@@ -11,7 +12,8 @@ namespace SATPort.Mcp.Application.UseCases;
 /// </summary>
 public sealed class ValidarCoherenciaFiscalUseCase(
     IDirectoryAccessGuard directoryAccessGuard,
-    ICfdiParser parser)
+    ICfdiParser parser,
+    ICfdiFileReader? fileReader = null)
 {
     public const decimal ToleranciaRedondeoSat = 0.01m;
 
@@ -28,46 +30,137 @@ public sealed class ValidarCoherenciaFiscalUseCase(
             FileOptions.SequentialScan);
 
         var parseResult = parser.Parse(stream, normalizedFile);
+        return ConstruirResultadoDesdeParseo(parseResult, normalizedFile);
+    }
+
+    /// <summary>
+    /// Valida determinísticamente la coherencia fiscal (Anexo 20) de un lote de CFDIs contenido en
+    /// un directorio autorizado, un archivo .zip autorizado o un archivo .xml individual.
+    /// </summary>
+    public ValidacionCoherenciaLoteResultado EjecutarLote(
+        string rutaObjetivo,
+        bool incluirSubcarpetas = true,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(rutaObjetivo))
+        {
+            throw new ArgumentException("La ruta del archivo, ZIP o directorio no puede estar vacía.", nameof(rutaObjetivo));
+        }
+
+        var sw = Stopwatch.StartNew();
+        var resultados = new List<ValidacionCoherenciaResultado>();
+        string rutaNormalizada;
+
+        // Validar como directorio primero garantiza que UnauthorizedAccessException (Path Traversal)
+        // se lance antes de sondear la existencia de archivos fuera de SATPORT_ALLOWED_DIRECTORIES.
+        try
+        {
+            rutaNormalizada = directoryAccessGuard.ValidateAndNormalizeDirectory(rutaObjetivo);
+            var reader = fileReader ?? throw new InvalidOperationException(
+                "No se configuró ICfdiFileReader para validar directorios o archivos ZIP.");
+
+            reader.EnumerateXmlSources(
+                rutaNormalizada,
+                incluirSubcarpetas,
+                onXmlStream: (displayName, stream) =>
+                {
+                    var parseResult = parser.Parse(stream, displayName);
+                    resultados.Add(ConstruirResultadoDesdeParseo(parseResult, displayName));
+                },
+                onError: err => resultados.Add(ConstruirResultadoError(err)),
+                cancellationToken: cancellationToken);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            rutaNormalizada = directoryAccessGuard.ValidateAndNormalizeFile(rutaObjetivo);
+            var ext = Path.GetExtension(rutaNormalizada);
+
+            if (ext.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                var reader = fileReader ?? throw new InvalidOperationException(
+                    "No se configuró ICfdiFileReader para validar directorios o archivos ZIP.");
+
+                reader.EnumerateZipXmlSources(
+                    rutaNormalizada,
+                    onXmlStream: (displayName, stream) =>
+                    {
+                        var parseResult = parser.Parse(stream, displayName);
+                        resultados.Add(ConstruirResultadoDesdeParseo(parseResult, displayName));
+                    },
+                    onError: err => resultados.Add(ConstruirResultadoError(err)),
+                    cancellationToken: cancellationToken);
+            }
+            else if (ext.Equals(".xml", StringComparison.OrdinalIgnoreCase))
+            {
+                resultados.Add(Ejecutar(rutaNormalizada));
+            }
+            else
+            {
+                throw new ArgumentException(
+                    $"Formato no soportado '{ext}'. Proporcione un archivo .xml, un archivo .zip o un directorio autorizado.",
+                    nameof(rutaObjetivo));
+            }
+        }
+
+        sw.Stop();
+        var coherentes = resultados.Count(static r => r.EsCoherente);
+        return new ValidacionCoherenciaLoteResultado(
+            RutaValidada: rutaNormalizada,
+            TotalArchivosEvaluados: resultados.Count,
+            TotalCoherentes: coherentes,
+            TotalIncoherentes: resultados.Count - coherentes,
+            TotalErrores: resultados.Sum(static r => r.TotalErrores),
+            TotalAdvertencias: resultados.Sum(static r => r.TotalAdvertencias),
+            TiempoProcesamientoMs: sw.ElapsedMilliseconds,
+            Resultados: resultados);
+    }
+
+    private ValidacionCoherenciaResultado ConstruirResultadoDesdeParseo(
+        CfdiParseResult parseResult,
+        string sourceName)
+    {
         if (!parseResult.EsExitoso || parseResult.Comprobante is null)
         {
             var err = parseResult.Error ?? new ArchivoCfdiError(
-                normalizedFile,
+                sourceName,
                 "ERROR_LECTURA_XML",
                 "No se pudo parsear el archivo XML como CFDI.");
-
-            return new ValidacionCoherenciaResultado(
-                ArchivoValidado: normalizedFile,
-                Uuid: null,
-                Version: string.Empty,
-                TipoComprobante: "?",
-                RfcEmisor: string.Empty,
-                RfcReceptor: string.Empty,
-                RegimenFiscalReceptor: null,
-                UsoCfdi: null,
-                MetodoPago: null,
-                FormaPago: null,
-                SubTotal: 0m,
-                Descuento: 0m,
-                TotalImpuestosTrasladados: 0m,
-                TotalImpuestosRetenidos: 0m,
-                TotalDeclarado: 0m,
-                TotalCalculado: 0m,
-                DiferenciaAritmetica: 0m,
-                EsCoherente: false,
-                TotalErrores: 1,
-                TotalAdvertencias: 0,
-                Hallazgos:
-                [
-                    new HallazgoCoherenciaFiscal(
-                        Codigo: err.CodigoError,
-                        Severidad: "ERROR",
-                        Regla: "Anexo 20 - Estructura y Seguridad XML",
-                        Detalle: err.Detalle)
-                ]);
+            return ConstruirResultadoError(err);
         }
 
         return EvaluarComprobante(parseResult.Comprobante);
     }
+
+    private static ValidacionCoherenciaResultado ConstruirResultadoError(ArchivoCfdiError err) =>
+        new(
+            ArchivoValidado: err.Archivo,
+            Uuid: null,
+            Version: string.Empty,
+            TipoComprobante: "?",
+            RfcEmisor: string.Empty,
+            RfcReceptor: string.Empty,
+            RegimenFiscalReceptor: null,
+            UsoCfdi: null,
+            MetodoPago: null,
+            FormaPago: null,
+            SubTotal: 0m,
+            Descuento: 0m,
+            TotalImpuestosTrasladados: 0m,
+            TotalImpuestosRetenidos: 0m,
+            TotalDeclarado: 0m,
+            TotalCalculado: 0m,
+            DiferenciaAritmetica: 0m,
+            EsCoherente: false,
+            TotalErrores: 1,
+            TotalAdvertencias: 0,
+            Hallazgos:
+            [
+                new HallazgoCoherenciaFiscal(
+                    Codigo: err.CodigoError,
+                    Severidad: "ERROR",
+                    Regla: "Anexo 20 - Estructura y Seguridad XML",
+                    Detalle: err.Detalle)
+            ]);
 
     public ValidacionCoherenciaResultado EvaluarComprobante(CfdiComprobante cfdi)
     {

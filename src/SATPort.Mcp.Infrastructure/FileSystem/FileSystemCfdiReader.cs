@@ -46,6 +46,19 @@ public sealed class FileSystemCfdiReader(SatPortSecurityOptions options) : ICfdi
         }
     }
 
+    public void EnumerateZipXmlSources(
+        string normalizedZipFile,
+        Action<string, Stream> onXmlStream,
+        Action<ArchivoCfdiError> onError,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(onXmlStream);
+        ArgumentNullException.ThrowIfNull(onError);
+
+        var zipName = Path.GetFileName(normalizedZipFile);
+        ProcessZipFile(normalizedZipFile, zipName, onXmlStream, onError, cancellationToken);
+    }
+
     private void ProcessXmlFile(
         string filePath,
         string displayName,
