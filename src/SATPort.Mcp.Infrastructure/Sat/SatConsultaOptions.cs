@@ -23,4 +23,10 @@ public sealed class SatConsultaOptions
     public int TotalRequestTimeoutSeconds { get; set; } = 30;
 
     public int CircuitBreakerBreakSeconds { get; set; } = 15;
+
+    public int CacheTtlMinutes { get; set; } = 30;
+
+    public int MaxConcurrentRequests { get; set; } = 4;
+
+    public int MaxCacheEntries { get; set; } = 10_000;
 }

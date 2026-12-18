@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Http.Resilience;
 using Polly;
 using SATPort.Mcp.Application.Abstractions;
@@ -21,6 +22,8 @@ public static class SatServiceCollectionExtensions
 
         var resolvedOptions = options ?? new SatConsultaOptions();
         services.AddSingleton(resolvedOptions);
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<ISatEstatusCoordinator, SatEstatusCoordinator>();
 
         var httpBuilder = services.AddHttpClient<ISatConsultaClient, SatConsultaSoapClient>(client =>
         {

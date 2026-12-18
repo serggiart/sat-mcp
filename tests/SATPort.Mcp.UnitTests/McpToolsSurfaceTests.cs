@@ -52,11 +52,12 @@ public sealed class McpToolsSurfaceTests
             """;
 
         using var httpClient = new HttpClient(new StubHandler(soapOk));
+        var soapClient = new SatConsultaSoapClient(httpClient, new SatConsultaOptions(), NullLogger<SatConsultaSoapClient>.Instance);
+        using var coordinator = new SatEstatusCoordinator(new SatConsultaOptions { CacheTtlMinutes = 30, MaxConcurrentRequests = 2 });
         var complianceTools = new SatComplianceTools(
             new ConciliarPpdComplementosUseCase(guard, reader, parser),
             new ValidarCoherenciaFiscalUseCase(guard, parser, reader),
-            new VerificarEstatusSatUseCase(
-                new SatConsultaSoapClient(httpClient, new SatConsultaOptions(), NullLogger<SatConsultaSoapClient>.Instance)),
+            new VerificarEstatusSatUseCase(soapClient, coordinator, guard, reader, parser),
             NullLogger<SatComplianceTools>.Instance);
 
         var ppdJson = complianceTools.ConciliarPpdComplementos(dir, "URE180429TM6");
@@ -78,6 +79,46 @@ public sealed class McpToolsSurfaceTests
             Assert.True(doc.RootElement.GetProperty("esVigente").GetBoolean());
         }
 
+        // Lote SAT sobre los 5 fixtures base (1 ya está en caché TTL por la consulta previa)
+        var satLoteJson = await complianceTools.VerificarEstatusSatLoteAsync(dir, incluirSubcarpetas: true);
+        using (var doc = JsonDocument.Parse(satLoteJson))
+        {
+            Assert.Equal(5, doc.RootElement.GetProperty("totalComprobantesEvaluados").GetInt32());
+            Assert.Equal(5, doc.RootElement.GetProperty("totalConsultasUnicas").GetInt32());
+            Assert.Equal(1, doc.RootElement.GetProperty("totalConsultasDesdeCache").GetInt32());
+            Assert.Equal(5, doc.RootElement.GetProperty("totalVigentes").GetInt32());
+        }
+
+        // Cruce local de listas SAT Art. 69-B usando CSV sintético en directorio temporal
+        var tempCsvDir = Path.Combine(Path.GetTempPath(), $"satport-surface-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempCsvDir);
+        try
+        {
+            var csv69B = Path.Combine(tempCsvDir, "art69b.csv");
+            File.WriteAllText(csv69B, "RFC,Nombre,Situacion\nEKU9003173C9,EMISOR PRUEBA,Presunto\n", Encoding.UTF8);
+
+            var listSecOpts = new SatPortSecurityOptions { AllowedDirectories = [dir, tempCsvDir] };
+            var listGuard = new AllowedDirectoryGuard(listSecOpts);
+            var listasTools = new SatListasTools(
+                new CruzarListasSatUseCase(listGuard, new FileSystemCfdiReader(listSecOpts), parser, new SatListasCsvReader(listSecOpts)),
+                NullLogger<SatListasTools>.Instance);
+
+            var listasJson = listasTools.CruzarListasSat(rutaOrigenCfdi: dir, rutaCsvArt69B: csv69B);
+            using (var doc = JsonDocument.Parse(listasJson))
+            {
+                Assert.Equal(1, doc.RootElement.GetProperty("totalCoincidencias").GetInt32());
+                Assert.Equal(1, doc.RootElement.GetProperty("totalAlertasAltas").GetInt32());
+            }
+
+            var exListas = Assert.Throws<McpException>(() =>
+                listasTools.CruzarListasSat(rutaCsvArt69B: "/etc/passwd", rfcsAConsultar: ["EKU9003173C9"]));
+            Assert.Contains("Acceso denegado", exListas.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Directory.Delete(tempCsvDir, recursive: true);
+        }
+
         // Validación por directorio completo vía validar_coherencia_fiscal
         var loteJson = complianceTools.ValidarCoherenciaFiscal(dir, incluirSubcarpetas: true);
         using (var doc = JsonDocument.Parse(loteJson))
@@ -92,6 +133,9 @@ public sealed class McpToolsSurfaceTests
 
         var exCoh = Assert.Throws<McpException>(() => complianceTools.ValidarCoherenciaFiscal("/etc/passwd"));
         Assert.Contains("Acceso denegado", exCoh.Message, StringComparison.OrdinalIgnoreCase);
+
+        var exSatLote = await Assert.ThrowsAsync<McpException>(() => complianceTools.VerificarEstatusSatLoteAsync("/etc"));
+        Assert.Contains("Acceso denegado", exSatLote.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     private sealed class StubHandler(string body) : HttpMessageHandler

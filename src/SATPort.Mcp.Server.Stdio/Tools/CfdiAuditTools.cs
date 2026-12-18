@@ -4,14 +4,17 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
+using SATPort.Mcp.Application.Abstractions;
 using SATPort.Mcp.Application.UseCases;
+using SATPort.Mcp.Server.Stdio.Security;
 
 namespace SATPort.Mcp.Server.Stdio.Tools;
 
 [McpServerToolType]
 public sealed class CfdiAuditTools(
     AuditarCarpetaCfdiUseCase auditarCarpetaUseCase,
-    ILogger<CfdiAuditTools> logger)
+    ILogger<CfdiAuditTools> logger,
+    ISensitiveDataPseudonymizer? pseudonymizer = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -45,7 +48,7 @@ public sealed class CfdiAuditTools(
             "Iniciando auditoría CFDI en '{Directorio}' (incluirSubcarpetas={Subcarpetas}, rfc={Rfc})",
             rutaDirectorio,
             incluirSubcarpetas,
-            rfcContribuyente ?? "(todos)");
+            pseudonymizer?.PseudonymizeRfc(rfcContribuyente) ?? rfcContribuyente ?? "(todos)");
 
         try
         {
@@ -55,19 +58,22 @@ public sealed class CfdiAuditTools(
                 rfcContribuyente: rfcContribuyente,
                 cancellationToken: cancellationToken);
 
+            var scrubbed = McpResponseScrubber.Scrub(resultado, pseudonymizer, rfcContribuyente);
+
             logger.LogInformation(
                 "Auditoría completada en {ElapsedMs} ms: {Escaneados} archivos, {Validos} CFDI 4.0 válidos, {Errores} incidencias.",
-                resultado.TiempoProcesamientoMs,
-                resultado.TotalArchivosEscaneados,
-                resultado.TotalValidosCfdi40,
-                resultado.TotalErroresEstructurales);
+                scrubbed.TiempoProcesamientoMs,
+                scrubbed.TotalArchivosEscaneados,
+                scrubbed.TotalValidosCfdi40,
+                scrubbed.TotalErroresEstructurales);
 
-            return JsonSerializer.Serialize(resultado, JsonOptions);
+            return JsonSerializer.Serialize(scrubbed, JsonOptions);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or DirectoryNotFoundException or FileNotFoundException or ArgumentException)
         {
-            logger.LogWarning("Auditoría CFDI rechazada para '{Directorio}': {Mensaje}", rutaDirectorio, ex.Message);
-            throw new McpException(ex.Message, ex);
+            var msg = McpResponseScrubber.ScrubExceptionMessage(ex.Message, pseudonymizer, rfcContribuyente);
+            logger.LogWarning("Auditoría CFDI rechazada para '{Directorio}': {Mensaje}", rutaDirectorio, msg);
+            throw new McpException(msg, ex);
         }
     }
 }

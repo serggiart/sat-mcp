@@ -20,4 +20,5 @@ public sealed record EstatusSatResultado(
     bool EsCancelado,
     bool ConsultaExitosa,
     string? MensajeError,
-    DateTimeOffset FechaConsultaUtc);
+    DateTimeOffset FechaConsultaUtc,
+    bool DesdeCache = false);

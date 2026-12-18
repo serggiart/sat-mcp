@@ -35,6 +35,28 @@ if (!string.IsNullOrWhiteSpace(envAllowed))
     }
 }
 
+var envPseudonymize = Environment.GetEnvironmentVariable("SATPORT_PSEUDONYMIZE");
+if (!string.IsNullOrWhiteSpace(envPseudonymize))
+{
+    var trimmed = envPseudonymize.Trim();
+    if (string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(trimmed, "1", StringComparison.Ordinal))
+    {
+        securityOptions.PseudonymizeSensitiveData = true;
+    }
+    else if (string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(trimmed, "0", StringComparison.Ordinal))
+    {
+        securityOptions.PseudonymizeSensitiveData = false;
+    }
+}
+
+var envSalt = Environment.GetEnvironmentVariable("SATPORT_PSEUDONYMIZATION_SALT");
+if (!string.IsNullOrWhiteSpace(envSalt))
+{
+    securityOptions.PseudonymizationSalt = envSalt;
+}
+
 var satConsultaOptions = new SatConsultaOptions();
 builder.Configuration.GetSection(SatConsultaOptions.SectionName).Bind(satConsultaOptions);
 
@@ -44,16 +66,31 @@ if (!string.IsNullOrWhiteSpace(envSatEndpoint))
     satConsultaOptions.EndpointUrl = envSatEndpoint.Trim();
 }
 
+var envCacheTtl = Environment.GetEnvironmentVariable("SATPORT_SAT_CACHE_TTL_MINUTES");
+if (int.TryParse(envCacheTtl, out var parsedCacheTtl))
+{
+    satConsultaOptions.CacheTtlMinutes = parsedCacheTtl;
+}
+
+var envMaxConcurrency = Environment.GetEnvironmentVariable("SATPORT_SAT_MAX_CONCURRENCY");
+if (int.TryParse(envMaxConcurrency, out var parsedMaxConcurrency))
+{
+    satConsultaOptions.MaxConcurrentRequests = parsedMaxConcurrency;
+}
+
 builder.Services.AddSingleton(securityOptions);
 builder.Services.AddSingleton<IDirectoryAccessGuard, AllowedDirectoryGuard>();
 builder.Services.AddSingleton<ICfdiFileReader, FileSystemCfdiReader>();
 builder.Services.AddSingleton<ICfdiParser, Cfdi40XmlParser>();
+builder.Services.AddSingleton<ISatListasNegrasReader, SatListasCsvReader>();
+builder.Services.AddSingleton<ISensitiveDataPseudonymizer, HmacSensitiveDataPseudonymizer>();
 
 builder.Services.AddSatConsultaSoapClient(satConsultaOptions);
 
 builder.Services.AddSingleton<AuditarCarpetaCfdiUseCase>();
 builder.Services.AddSingleton<ConciliarPpdComplementosUseCase>();
 builder.Services.AddSingleton<ValidarCoherenciaFiscalUseCase>();
+builder.Services.AddSingleton<CruzarListasSatUseCase>();
 builder.Services.AddTransient<VerificarEstatusSatUseCase>();
 
 builder.Services
@@ -62,7 +99,7 @@ builder.Services
         options.ServerInfo = new()
         {
             Name = "SATPort.Mcp",
-            Version = "0.2.0-sprint2"
+            Version = "0.3.0"
         };
     })
     .WithStdioServerTransport()

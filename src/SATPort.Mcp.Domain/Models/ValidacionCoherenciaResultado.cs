@@ -27,7 +27,9 @@ public sealed record ValidacionCoherenciaResultado(
     bool EsCoherente,
     int TotalErrores,
     int TotalAdvertencias,
-    IReadOnlyList<HallazgoCoherenciaFiscal> Hallazgos);
+    IReadOnlyList<HallazgoCoherenciaFiscal> Hallazgos,
+    decimal ImpuestosLocalesTrasladados = 0m,
+    decimal ImpuestosLocalesRetenidos = 0m);
 
 public sealed record ValidacionCoherenciaLoteResultado(
     string RutaValidada,

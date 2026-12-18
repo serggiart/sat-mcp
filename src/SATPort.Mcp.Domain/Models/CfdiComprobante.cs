@@ -18,9 +18,11 @@ public sealed record CfdiImpuestosResumen(
     decimal IvaTrasladado,
     decimal IvaRetenido,
     decimal IsrRetenido,
-    decimal IepsTrasladado)
+    decimal IepsTrasladado,
+    decimal ImpuestosLocalesTrasladados = 0m,
+    decimal ImpuestosLocalesRetenidos = 0m)
 {
-    public static CfdiImpuestosResumen Empty { get; } = new(0m, 0m, 0m, 0m, 0m, 0m);
+    public static CfdiImpuestosResumen Empty { get; } = new(0m, 0m, 0m, 0m, 0m, 0m, 0m, 0m);
 }
 
 public sealed record CfdiPagoDoctoRelacionado(

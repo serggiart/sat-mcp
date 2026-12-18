@@ -238,8 +238,15 @@ public sealed class ValidarCoherenciaFiscalUseCase(
                 totalCalculado = cfdi.SubTotal
                     - cfdi.Descuento
                     + cfdi.Impuestos.TotalImpuestosTrasladados
-                    - cfdi.Impuestos.TotalImpuestosRetenidos;
-                ValidarCuadreAritmetico(cfdi.Total, totalCalculado, "SubTotal - Descuento + TotalImpuestosTrasladados - TotalImpuestosRetenidos", hallazgos);
+                    + cfdi.Impuestos.ImpuestosLocalesTrasladados
+                    - cfdi.Impuestos.TotalImpuestosRetenidos
+                    - cfdi.Impuestos.ImpuestosLocalesRetenidos;
+                var tieneLocales = cfdi.Impuestos.ImpuestosLocalesTrasladados != 0m
+                    || cfdi.Impuestos.ImpuestosLocalesRetenidos != 0m;
+                var formulaDesc = tieneLocales
+                    ? "SubTotal - Descuento + TotalImpuestosTrasladados + ImpuestosLocalesTrasladados - TotalImpuestosRetenidos - ImpuestosLocalesRetenidos"
+                    : "SubTotal - Descuento + TotalImpuestosTrasladados - TotalImpuestosRetenidos";
+                ValidarCuadreAritmetico(cfdi.Total, totalCalculado, formulaDesc, hallazgos);
                 break;
 
             case CfdiTipoComprobante.Pago:
@@ -294,18 +301,24 @@ public sealed class ValidarCoherenciaFiscalUseCase(
             EsCoherente: totalErrores == 0,
             TotalErrores: totalErrores,
             TotalAdvertencias: totalAdvertencias,
-            Hallazgos: hallazgos);
+            Hallazgos: hallazgos,
+            ImpuestosLocalesTrasladados: cfdi.Impuestos.ImpuestosLocalesTrasladados,
+            ImpuestosLocalesRetenidos: cfdi.Impuestos.ImpuestosLocalesRetenidos);
     }
 
     private static void ValidarIngresoOEgreso(CfdiComprobante cfdi, List<HallazgoCoherenciaFiscal> hallazgos)
     {
-        if (cfdi.SubTotal < 0m || cfdi.Descuento < 0m || cfdi.Total < 0m)
+        if (cfdi.SubTotal < 0m
+            || cfdi.Descuento < 0m
+            || cfdi.Total < 0m
+            || cfdi.Impuestos.ImpuestosLocalesTrasladados < 0m
+            || cfdi.Impuestos.ImpuestosLocalesRetenidos < 0m)
         {
             hallazgos.Add(new HallazgoCoherenciaFiscal(
                 Codigo: "MONTO_NEGATIVO",
                 Severidad: "ERROR",
                 Regla: "Anexo 20 - Importes no negativos",
-                Detalle: $"No se permiten montos negativos en SubTotal ({cfdi.SubTotal}), Descuento ({cfdi.Descuento}) o Total ({cfdi.Total})."));
+                Detalle: $"No se permiten montos negativos en SubTotal ({cfdi.SubTotal}), Descuento ({cfdi.Descuento}), Total ({cfdi.Total}), ImpuestosLocalesTrasladados ({cfdi.Impuestos.ImpuestosLocalesTrasladados}) o ImpuestosLocalesRetenidos ({cfdi.Impuestos.ImpuestosLocalesRetenidos})."));
         }
 
         if (cfdi.Descuento > cfdi.SubTotal)

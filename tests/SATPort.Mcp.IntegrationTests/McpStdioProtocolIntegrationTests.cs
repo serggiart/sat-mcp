@@ -26,88 +26,31 @@ public sealed class McpStdioProtocolIntegrationTests
         var baseFixturesDir = Path.Combine(repoRoot, "samples", "cfdi-40-fixtures");
         var auditCasesDir = Path.Combine(repoRoot, "samples", "cfdi-40-casos-auditoria");
 
+        var tempCsvDir = Path.Combine(Path.GetTempPath(), $"satport-int-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempCsvDir);
+
+        var csv69BPath = Path.Combine(tempCsvDir, "Listado_69B_Sintetico.csv");
+        File.WriteAllText(csv69BPath, """
+            "Listado SAT Sintético Art. 69-B"
+            RFC,Nombre del Contribuyente,Situación del contribuyente,Oficio Definitivos
+            EKU9003173C9,EMISOR PRUEBA SINTETICO SA,Definitivo,500-05-2026-001
+            """, Encoding.UTF8);
+
+        var csv69Path = Path.Combine(tempCsvDir, "Listado_69_Sintetico.csv");
+        File.WriteAllText(csv69Path, """
+            RFC,RAZON SOCIAL,SUPUESTO,FECHA PUBLICACION
+            URE180429TM6,RECEPTOR PRUEBA SINTETICO SA,No localizado,2026-08-01
+            """, Encoding.UTF8);
+
         // Servidor HTTP local mock de ConsultaCFDIService.svc para probar verificar_estatus_sat sin depender de internet
         var freePort = GetFreeTcpPort();
         var mockEndpoint = $"http://127.0.0.1:{freePort}/ConsultaCFDIService.svc";
-        using var listener = new HttpListener();
-        listener.Prefixes.Add($"http://127.0.0.1:{freePort}/");
-        listener.Start();
+        using var listener = StartMockSoapServer(freePort, out var serverCts, out var mockServerTask);
 
-        using var serverCts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var mockServerTask = Task.Run(async () =>
-        {
-            while (!serverCts.IsCancellationRequested)
-            {
-                try
-                {
-                    var ctx = await listener.GetContextAsync().WaitAsync(serverCts.Token);
-                    const string soapXml = """
-                        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
-                          <s:Body>
-                            <ConsultaResponse xmlns="http://tempuri.org/">
-                              <ConsultaResult xmlns:a="http://schemas.datacontract.org/2004/07/Sat.Cfdi.Negocio.ConsultaCfdi.Servicio"
-                                              xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
-                                <a:CodigoEstatus>S - Comprobante obtenido satisfactoriamente.</a:CodigoEstatus>
-                                <a:EsCancelable>Cancelable sin aceptación</a:EsCancelable>
-                                <a:Estado>Vigente</a:Estado>
-                                <a:EstatusCancelacion i:nil="true" />
-                                <a:ValidacionEFOS>200</a:ValidacionEFOS>
-                              </ConsultaResult>
-                            </ConsultaResponse>
-                          </s:Body>
-                        </s:Envelope>
-                        """;
-                    var bytes = Encoding.UTF8.GetBytes(soapXml);
-                    ctx.Response.StatusCode = 200;
-                    ctx.Response.ContentType = "text/xml; charset=utf-8";
-                    ctx.Response.ContentLength64 = bytes.Length;
-                    await ctx.Response.OutputStream.WriteAsync(bytes, serverCts.Token);
-                    ctx.Response.Close();
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (HttpListenerException)
-                {
-                    break;
-                }
-            }
-        }, serverCts.Token);
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = "dotnet",
-            Arguments = $"\"{GetServerDllPath()}\"",
-            WorkingDirectory = Path.GetTempPath(),
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-
-        psi.Environment["SATPORT_ALLOWED_DIRECTORIES"] = $"{baseFixturesDir}{Path.PathSeparator}{auditCasesDir}";
-        psi.Environment["SATPORT_SAT_ENDPOINT"] = mockEndpoint;
-        psi.Environment["NO_PROXY"] = "127.0.0.1,localhost";
-        psi.Environment["no_proxy"] = "127.0.0.1,localhost";
-        psi.Environment.Remove("HTTP_PROXY");
-        psi.Environment.Remove("http_proxy");
-        psi.Environment.Remove("HTTPS_PROXY");
-        psi.Environment.Remove("https_proxy");
-
-        using var process = Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar SATPort.Mcp.Server.Stdio.");
+        var allowedDirs = $"{baseFixturesDir}{Path.PathSeparator}{auditCasesDir}{Path.PathSeparator}{tempCsvDir}";
+        using var process = StartStdioServer(allowedDirs, mockEndpoint, pseudonymize: false);
         var stderrLines = new List<string>();
-        var stderrTask = Task.Run(async () =>
-        {
-            while (await process.StandardError.ReadLineAsync() is { } errLine)
-            {
-                stderrLines.Add(errLine);
-            }
-        });
+        var stderrTask = ReadStderrAsync(process, stderrLines);
 
         try
         {
@@ -127,12 +70,12 @@ public sealed class McpStdioProtocolIntegrationTests
 
             var serverInfo = initResp.RootElement.GetProperty("result").GetProperty("serverInfo");
             Assert.Equal("SATPort.Mcp", serverInfo.GetProperty("name").GetString());
-            Assert.Equal("0.2.0-sprint2", serverInfo.GetProperty("version").GetString());
+            Assert.Equal("0.3.0", serverInfo.GetProperty("version").GetString());
 
             // notifications/initialized
             await SendNotificationAsync(process, new { jsonrpc = "2.0", method = "notifications/initialized" });
 
-            // 2. tools/list -> exactamente 4 herramientas
+            // 2. tools/list -> exactamente 6 herramientas
             var toolsResp = await SendRpcAsync(process, new { jsonrpc = "2.0", id = 2, method = "tools/list", @params = new { } });
             var toolNames = toolsResp.RootElement.GetProperty("result").GetProperty("tools")
                 .EnumerateArray()
@@ -141,7 +84,14 @@ public sealed class McpStdioProtocolIntegrationTests
                 .ToArray();
 
             Assert.Equal(
-                ["auditar_carpeta_cfdi", "conciliar_ppd_complementos", "validar_coherencia_fiscal", "verificar_estatus_sat"],
+                [
+                    "auditar_carpeta_cfdi",
+                    "conciliar_ppd_complementos",
+                    "cruzar_listas_sat",
+                    "validar_coherencia_fiscal",
+                    "verificar_estatus_sat",
+                    "verificar_estatus_sat_lote"
+                ],
                 toolNames);
 
             // 3. resources/list -> exactamente 2 recursos
@@ -241,11 +191,56 @@ public sealed class McpStdioProtocolIntegrationTests
             Assert.Equal("Vigente", satDoc.RootElement.GetProperty("estado").GetString());
             Assert.Equal("200", satDoc.RootElement.GetProperty("validacionEfos").GetString());
 
-            // 9. resources/read: ambos catálogos
-            var regRes = await SendRpcAsync(process, new
+            // 9. tools/call: verificar_estatus_sat_lote (reutiliza caché TTL de la consulta anterior)
+            var satLoteCall = await SendRpcAsync(process, new
             {
                 jsonrpc = "2.0",
                 id = 9,
+                method = "tools/call",
+                @params = new
+                {
+                    name = "verificar_estatus_sat_lote",
+                    arguments = new { rutaObjetivo = baseFixturesDir, incluirSubcarpetas = true }
+                }
+            });
+            var satLoteJson = ExtractToolText(satLoteCall);
+            using var satLoteDoc = JsonDocument.Parse(satLoteJson);
+            Assert.Equal(5, satLoteDoc.RootElement.GetProperty("totalComprobantesEvaluados").GetInt32());
+            Assert.Equal(5, satLoteDoc.RootElement.GetProperty("totalConsultasUnicas").GetInt32());
+            Assert.Equal(1, satLoteDoc.RootElement.GetProperty("totalConsultasDesdeCache").GetInt32());
+            Assert.Equal(5, satLoteDoc.RootElement.GetProperty("totalVigentes").GetInt32());
+
+            // 10. tools/call: cruzar_listas_sat (Art. 69-B y Art. 69 sintéticos)
+            var listasCall = await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 10,
+                method = "tools/call",
+                @params = new
+                {
+                    name = "cruzar_listas_sat",
+                    arguments = new
+                    {
+                        rutaOrigenCfdi = baseFixturesDir,
+                        rutaCsvArt69B = csv69BPath,
+                        rutaCsvArt69 = csv69Path,
+                        incluirSubcarpetas = true
+                    }
+                }
+            });
+            var listasJson = ExtractToolText(listasCall);
+            using var listasDoc = JsonDocument.Parse(listasJson);
+            Assert.Equal(1, listasDoc.RootElement.GetProperty("totalRegistrosArt69BCargados").GetInt32());
+            Assert.Equal(1, listasDoc.RootElement.GetProperty("totalRegistrosArt69Cargados").GetInt32());
+            Assert.Equal(2, listasDoc.RootElement.GetProperty("totalCoincidencias").GetInt32());
+            Assert.Equal(1, listasDoc.RootElement.GetProperty("totalAlertasCriticas").GetInt32());
+            Assert.Equal(1, listasDoc.RootElement.GetProperty("totalAlertasAltas").GetInt32());
+
+            // 11. resources/read: ambos catálogos
+            var regRes = await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 11,
                 method = "resources/read",
                 @params = new { uri = "sat://catalogos/regimenes-fiscales" }
             });
@@ -257,7 +252,7 @@ public sealed class McpStdioProtocolIntegrationTests
             var motRes = await SendRpcAsync(process, new
             {
                 jsonrpc = "2.0",
-                id = 10,
+                id = 12,
                 method = "resources/read",
                 @params = new { uri = "sat://catalogos/motivos-cancelacion" }
             });
@@ -265,11 +260,11 @@ public sealed class McpStdioProtocolIntegrationTests
             using var motDoc = JsonDocument.Parse(motText);
             Assert.Equal(4, motDoc.RootElement.GetProperty("motivos").GetArrayLength());
 
-            // 10. prompts/get: cierre-mensual-iva
+            // 12. prompts/get: cierre-mensual-iva
             var promptRes = await SendRpcAsync(process, new
             {
                 jsonrpc = "2.0",
-                id = 11,
+                id = 13,
                 method = "prompts/get",
                 @params = new
                 {
@@ -289,11 +284,11 @@ public sealed class McpStdioProtocolIntegrationTests
             Assert.Contains("verificar_estatus_sat", promptText, StringComparison.Ordinal);
             Assert.Contains("URE180429TM6", promptText, StringComparison.Ordinal);
 
-            // 11. Verificación de guardrail Path Traversal vía MCP
+            // 13. Verificación de guardrail Path Traversal vía MCP
             var traversalCall = await SendRpcAsync(process, new
             {
                 jsonrpc = "2.0",
-                id = 12,
+                id = 14,
                 method = "tools/call",
                 @params = new
                 {
@@ -309,15 +304,11 @@ public sealed class McpStdioProtocolIntegrationTests
         }
         finally
         {
-            process.StandardInput.Close();
-            if (!process.WaitForExit(5000))
+            await ShutdownAsync(process, serverCts, listener, stderrTask, mockServerTask);
+            if (Directory.Exists(tempCsvDir))
             {
-                process.Kill(entireProcessTree: true);
+                Directory.Delete(tempCsvDir, recursive: true);
             }
-
-            serverCts.Cancel();
-            listener.Stop();
-            await Task.WhenAll(stderrTask, mockServerTask);
         }
 
         // Los logs deben haber ido a stderr (no vacíos) mientras todas las líneas de stdout fueron JSON-RPC válido,
@@ -325,6 +316,270 @@ public sealed class McpStdioProtocolIntegrationTests
         Assert.NotEmpty(stderrLines);
         Assert.DoesNotContain(stderrLines, static line => line.Contains("info: System.Net.Http.HttpClient", StringComparison.Ordinal));
         Assert.DoesNotContain(stderrLines, static line => line.Contains("info: Polly", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task StdioServer_ConPseudonymizeHabilitado_CeroRfcsONombresCrudosEnRespuestasJson()
+    {
+        const string rfcEmisor = "EKU9003173C9";
+        const string rfcReceptorPm = "URE180429TM6";
+        const string rfcReceptorPf = "GODE561231GR8";
+        const string nombreSensible = "CONSTRUCTORA SINTETICA FANTASMA SA DE CV";
+        const string uuid1 = "AAAAAAAA-1111-4111-8111-111111111111";
+        const string uuid2 = "BBBBBBBB-2222-4222-8222-222222222222";
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"satport-int-pseudo-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        var ppdXmlPath = Path.Combine(tempDir, "ppd.xml");
+        File.WriteAllText(ppdXmlPath, $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Fecha="2026-11-15T10:00:00" FormaPago="99" MetodoPago="PPD" Moneda="MXN" SubTotal="1000.00" Total="1160.00" TipoDeComprobante="I" Exportacion="01" LugarExpedicion="64000">
+              <cfdi:Emisor Rfc="{rfcEmisor}" Nombre="{nombreSensible}" RegimenFiscal="601"/>
+              <cfdi:Receptor Rfc="{rfcReceptorPm}" Nombre="RECEPTOR SINTETICO" DomicilioFiscalReceptor="64000" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
+              <cfdi:Complemento>
+                <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" UUID="{uuid1}" FechaTimbrado="2026-11-15T10:05:00" RfcProvCertif="SAT970701NN3" SelloCFD="ABC" NoCertificadoSAT="00001000000504465028" SelloSAT="XYZ"/>
+              </cfdi:Complemento>
+            </cfdi:Comprobante>
+            """, Encoding.UTF8);
+
+        var pfXmlPath = Path.Combine(tempDir, "pf_detalle.xml");
+        File.WriteAllText(pfXmlPath, $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Fecha="2026-11-15T10:00:00" FormaPago="03" MetodoPago="PUE" Moneda="MXN" SubTotal="500.00" Total="580.00" TipoDeComprobante="I" Exportacion="01" LugarExpedicion="64000">
+              <cfdi:Emisor Rfc="{rfcEmisor}" Nombre="{nombreSensible}" RegimenFiscal="601"/>
+              <cfdi:Receptor Rfc="{rfcReceptorPf}" Nombre="PERSONA FISICA SINTETICA" DomicilioFiscalReceptor="64000" RegimenFiscalReceptor="601" UsoCFDI="G03"/>
+              <cfdi:Complemento>
+                <tfd:TimbreFiscalDigital xmlns:tfd="http://www.sat.gob.mx/TimbreFiscalDigital" Version="1.1" UUID="{uuid2}" FechaTimbrado="2026-11-15T10:05:00" RfcProvCertif="SAT970701NN3" SelloCFD="ABC" NoCertificadoSAT="00001000000504465028" SelloSAT="XYZ"/>
+              </cfdi:Complemento>
+            </cfdi:Comprobante>
+            """, Encoding.UTF8);
+
+        var csv69BPath = Path.Combine(tempDir, "art69b.csv");
+        File.WriteAllText(csv69BPath, $"RFC,Nombre del Contribuyente,Situación del contribuyente,Oficio Definitivos\n{rfcEmisor},{nombreSensible},Definitivo,OF-777\n", Encoding.UTF8);
+
+        var freePort = GetFreeTcpPort();
+        var mockEndpoint = $"http://127.0.0.1:{freePort}/ConsultaCFDIService.svc";
+        using var listener = StartMockSoapServer(freePort, out var serverCts, out var mockServerTask);
+        using var process = StartStdioServer(tempDir, mockEndpoint, pseudonymize: true);
+        var stderrLines = new List<string>();
+        var stderrTask = ReadStderrAsync(process, stderrLines);
+
+        try
+        {
+            _ = await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 1,
+                method = "initialize",
+                @params = new
+                {
+                    protocolVersion = "2024-11-05",
+                    capabilities = new { },
+                    clientInfo = new { name = "pseudo-integration-test", version = "1.0.0" }
+                }
+            });
+            await SendNotificationAsync(process, new { jsonrpc = "2.0", method = "notifications/initialized" });
+
+            var auditJson = ExtractToolText(await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 2,
+                method = "tools/call",
+                @params = new { name = "auditar_carpeta_cfdi", arguments = new { rutaDirectorio = tempDir, rfcContribuyente = rfcEmisor } }
+            }));
+
+            var ppdJson = ExtractToolText(await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 3,
+                method = "tools/call",
+                @params = new { name = "conciliar_ppd_complementos", arguments = new { rutaDirectorio = tempDir, rfcReceptor = rfcReceptorPm } }
+            }));
+
+            var cohJson = ExtractToolText(await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 4,
+                method = "tools/call",
+                @params = new { name = "validar_coherencia_fiscal", arguments = new { rutaArchivoXml = pfXmlPath } }
+            }));
+
+            var satJson = ExtractToolText(await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 5,
+                method = "tools/call",
+                @params = new
+                {
+                    name = "verificar_estatus_sat",
+                    arguments = new { uuid = uuid1, rfcEmisor, rfcReceptor = rfcReceptorPm, total = 1160.00m }
+                }
+            }));
+
+            var satLoteJson = ExtractToolText(await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 6,
+                method = "tools/call",
+                @params = new { name = "verificar_estatus_sat_lote", arguments = new { rutaObjetivo = tempDir } }
+            }));
+
+            var listasJson = ExtractToolText(await SendRpcAsync(process, new
+            {
+                jsonrpc = "2.0",
+                id = 7,
+                method = "tools/call",
+                @params = new { name = "cruzar_listas_sat", arguments = new { rutaOrigenCfdi = tempDir, rutaCsvArt69B = csv69BPath } }
+            }));
+
+            var responses = new[] { auditJson, ppdJson, cohJson, satJson, satLoteJson, listasJson };
+            foreach (var json in responses)
+            {
+                Assert.DoesNotContain(rfcEmisor, json, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(rfcReceptorPm, json, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(rfcReceptorPf, json, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(nombreSensible, json, StringComparison.OrdinalIgnoreCase);
+            }
+
+            // Correlación determinista dentro de la sesión: mismo RFC_PM_... en auditar, verificar_estatus_sat (expresionImpresa) y cruzar_listas_sat
+            using var auditDoc = JsonDocument.Parse(auditJson);
+            var pseudoEmisor = auditDoc.RootElement.GetProperty("rfcContribuyenteFiltrado").GetString()!;
+            Assert.StartsWith("RFC_PM_", pseudoEmisor, StringComparison.Ordinal);
+
+            using var satDoc = JsonDocument.Parse(satJson);
+            var expresion = satDoc.RootElement.GetProperty("expresionImpresa").GetString()!;
+            Assert.Contains($"?re={pseudoEmisor}&rr=RFC_PM_", expresion, StringComparison.Ordinal);
+
+            using var cohDoc = JsonDocument.Parse(cohJson);
+            var detalleCoh = cohDoc.RootElement.GetProperty("hallazgos")[0].GetProperty("detalle").GetString()!;
+            Assert.Contains("RFC_PF_", detalleCoh, StringComparison.Ordinal);
+
+            using var listasDoc = JsonDocument.Parse(listasJson);
+            var match = listasDoc.RootElement.GetProperty("coincidencias")[0];
+            Assert.Equal(pseudoEmisor, match.GetProperty("rfc").GetString());
+            Assert.StartsWith("ENTIDAD_", match.GetProperty("nombreEnLista").GetString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await ShutdownAsync(process, serverCts, listener, stderrTask, mockServerTask);
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static HttpListener StartMockSoapServer(int freePort, out CancellationTokenSource serverCts, out Task mockServerTask)
+    {
+        var listener = new HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{freePort}/");
+        listener.Start();
+
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        serverCts = cts;
+        mockServerTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                try
+                {
+                    var ctx = await listener.GetContextAsync().WaitAsync(cts.Token);
+                    const string soapXml = """
+                        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">
+                          <s:Body>
+                            <ConsultaResponse xmlns="http://tempuri.org/">
+                              <ConsultaResult xmlns:a="http://schemas.datacontract.org/2004/07/Sat.Cfdi.Negocio.ConsultaCfdi.Servicio"
+                                              xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
+                                <a:CodigoEstatus>S - Comprobante obtenido satisfactoriamente.</a:CodigoEstatus>
+                                <a:EsCancelable>Cancelable sin aceptación</a:EsCancelable>
+                                <a:Estado>Vigente</a:Estado>
+                                <a:EstatusCancelacion i:nil="true" />
+                                <a:ValidacionEFOS>200</a:ValidacionEFOS>
+                              </ConsultaResult>
+                            </ConsultaResponse>
+                          </s:Body>
+                        </s:Envelope>
+                        """;
+                    var bytes = Encoding.UTF8.GetBytes(soapXml);
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.ContentType = "text/xml; charset=utf-8";
+                    ctx.Response.ContentLength64 = bytes.Length;
+                    await ctx.Response.OutputStream.WriteAsync(bytes, cts.Token);
+                    ctx.Response.Close();
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (HttpListenerException)
+                {
+                    break;
+                }
+            }
+        }, cts.Token);
+
+        return listener;
+    }
+
+    private static Process StartStdioServer(string allowedDirectories, string mockEndpoint, bool pseudonymize)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "dotnet",
+            Arguments = $"\"{GetServerDllPath()}\"",
+            WorkingDirectory = Path.GetTempPath(),
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        psi.Environment["SATPORT_ALLOWED_DIRECTORIES"] = allowedDirectories;
+        psi.Environment["SATPORT_SAT_ENDPOINT"] = mockEndpoint;
+        if (pseudonymize)
+        {
+            psi.Environment["SATPORT_PSEUDONYMIZE"] = "true";
+        }
+        psi.Environment["NO_PROXY"] = "127.0.0.1,localhost";
+        psi.Environment["no_proxy"] = "127.0.0.1,localhost";
+        psi.Environment.Remove("HTTP_PROXY");
+        psi.Environment.Remove("http_proxy");
+        psi.Environment.Remove("HTTPS_PROXY");
+        psi.Environment.Remove("https_proxy");
+
+        return Process.Start(psi) ?? throw new InvalidOperationException("No se pudo iniciar SATPort.Mcp.Server.Stdio.");
+    }
+
+    private static Task ReadStderrAsync(Process process, List<string> stderrLines) =>
+        Task.Run(async () =>
+        {
+            while (await process.StandardError.ReadLineAsync() is { } errLine)
+            {
+                stderrLines.Add(errLine);
+            }
+        });
+
+    private static async Task ShutdownAsync(
+        Process process,
+        CancellationTokenSource serverCts,
+        HttpListener listener,
+        Task stderrTask,
+        Task mockServerTask)
+    {
+        process.StandardInput.Close();
+        if (!process.WaitForExit(5000))
+        {
+            process.Kill(entireProcessTree: true);
+        }
+
+        serverCts.Cancel();
+        listener.Stop();
+        await Task.WhenAll(stderrTask, mockServerTask);
     }
 
     private static async Task<JsonDocument> SendRpcAsync(Process process, object payload)

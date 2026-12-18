@@ -14,7 +14,9 @@ public sealed record ResumenTipoCfdi(
     decimal Total,
     decimal IvaTrasladado,
     decimal IvaRetenido,
-    decimal IsrRetenido);
+    decimal IsrRetenido,
+    decimal ImpuestosLocalesTrasladados = 0m,
+    decimal ImpuestosLocalesRetenidos = 0m);
 
 public sealed record CfdiResumenItem(
     string Archivo,
@@ -33,7 +35,9 @@ public sealed record CfdiResumenItem(
     decimal IvaTrasladado,
     decimal IvaRetenido,
     decimal IsrRetenido,
-    string? RolContribuyente);
+    string? RolContribuyente,
+    decimal ImpuestosLocalesTrasladados = 0m,
+    decimal ImpuestosLocalesRetenidos = 0m);
 
 public sealed record AuditoriaCarpetaResultado(
     string DirectorioAuditado,
@@ -53,4 +57,6 @@ public sealed record AuditoriaCarpetaResultado(
     IReadOnlyList<ResumenTipoCfdi> ResumenPorTipo,
     IReadOnlyList<CfdiResumenItem> Comprobantes,
     IReadOnlyList<ArchivoCfdiError> Errores,
-    long TiempoProcesamientoMs);
+    long TiempoProcesamientoMs,
+    decimal SumaImpuestosLocalesTrasladados = 0m,
+    decimal SumaImpuestosLocalesRetenidos = 0m);

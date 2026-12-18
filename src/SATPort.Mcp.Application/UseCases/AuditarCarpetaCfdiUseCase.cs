@@ -36,6 +36,8 @@ public sealed class AuditarCarpetaCfdiUseCase(
         decimal sumaIvaTrasladado = 0m;
         decimal sumaIvaRetenido = 0m;
         decimal sumaIsrRetenido = 0m;
+        decimal sumaImpuestosLocalesTrasladados = 0m;
+        decimal sumaImpuestosLocalesRetenidos = 0m;
 
         var uuidsVistos = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var acumuladorPorTipo = new Dictionary<CfdiTipoComprobante, TipoAccumulator>();
@@ -110,6 +112,8 @@ public sealed class AuditarCarpetaCfdiUseCase(
                 sumaIvaTrasladado += cfdi.Impuestos.IvaTrasladado;
                 sumaIvaRetenido += cfdi.Impuestos.IvaRetenido;
                 sumaIsrRetenido += cfdi.Impuestos.IsrRetenido;
+                sumaImpuestosLocalesTrasladados += cfdi.Impuestos.ImpuestosLocalesTrasladados;
+                sumaImpuestosLocalesRetenidos += cfdi.Impuestos.ImpuestosLocalesRetenidos;
 
                 if (!acumuladorPorTipo.TryGetValue(cfdi.TipoDeComprobante, out var acc))
                 {
@@ -124,6 +128,8 @@ public sealed class AuditarCarpetaCfdiUseCase(
                 acc.IvaTrasladado += cfdi.Impuestos.IvaTrasladado;
                 acc.IvaRetenido += cfdi.Impuestos.IvaRetenido;
                 acc.IsrRetenido += cfdi.Impuestos.IsrRetenido;
+                acc.ImpuestosLocalesTrasladados += cfdi.Impuestos.ImpuestosLocalesTrasladados;
+                acc.ImpuestosLocalesRetenidos += cfdi.Impuestos.ImpuestosLocalesRetenidos;
 
                 comprobantes.Add(new CfdiResumenItem(
                     Archivo: cfdi.ArchivoOrigen,
@@ -142,7 +148,9 @@ public sealed class AuditarCarpetaCfdiUseCase(
                     IvaTrasladado: cfdi.Impuestos.IvaTrasladado,
                     IvaRetenido: cfdi.Impuestos.IvaRetenido,
                     IsrRetenido: cfdi.Impuestos.IsrRetenido,
-                    RolContribuyente: rol));
+                    RolContribuyente: rol,
+                    ImpuestosLocalesTrasladados: cfdi.Impuestos.ImpuestosLocalesTrasladados,
+                    ImpuestosLocalesRetenidos: cfdi.Impuestos.ImpuestosLocalesRetenidos));
             },
             onError: error =>
             {
@@ -162,7 +170,9 @@ public sealed class AuditarCarpetaCfdiUseCase(
                 Total: kv.Value.Total,
                 IvaTrasladado: kv.Value.IvaTrasladado,
                 IvaRetenido: kv.Value.IvaRetenido,
-                IsrRetenido: kv.Value.IsrRetenido))
+                IsrRetenido: kv.Value.IsrRetenido,
+                ImpuestosLocalesTrasladados: kv.Value.ImpuestosLocalesTrasladados,
+                ImpuestosLocalesRetenidos: kv.Value.ImpuestosLocalesRetenidos))
             .ToList();
 
         var elapsedMs = (long)Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds;
@@ -185,7 +195,9 @@ public sealed class AuditarCarpetaCfdiUseCase(
             ResumenPorTipo: resumenPorTipo,
             Comprobantes: comprobantes,
             Errores: errores,
-            TiempoProcesamientoMs: elapsedMs);
+            TiempoProcesamientoMs: elapsedMs,
+            SumaImpuestosLocalesTrasladados: sumaImpuestosLocalesTrasladados,
+            SumaImpuestosLocalesRetenidos: sumaImpuestosLocalesRetenidos);
     }
 
     private sealed class TipoAccumulator
@@ -197,5 +209,7 @@ public sealed class AuditarCarpetaCfdiUseCase(
         public decimal IvaTrasladado;
         public decimal IvaRetenido;
         public decimal IsrRetenido;
+        public decimal ImpuestosLocalesTrasladados;
+        public decimal ImpuestosLocalesRetenidos;
     }
 }

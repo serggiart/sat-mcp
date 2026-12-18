@@ -15,11 +15,20 @@
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>satport-mcp</ToolCommandName>
+    <PackageId>SATPort.Mcp</PackageId>
+    <Version>0.3.0</Version>
+    <Authors>SATPort</Authors>
+    <Description>Local-first deterministic Model Context Protocol (MCP) server for SAT Mexico CFDI 4.0 auditing, PPD/REP 2.0 reconciliation, Art. 69/69-B CSV cross-check, and official SAT status verification.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
   <ItemGroup>
     <None Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </None>
   </ItemGroup>
 

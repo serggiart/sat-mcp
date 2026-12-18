@@ -17,6 +17,7 @@ public sealed class Cfdi40XmlParser : ICfdiParser
     private static readonly XNamespace Tfd11Ns = "http://www.sat.gob.mx/TimbreFiscalDigital";
     private static readonly XNamespace Pago20Ns = "http://www.sat.gob.mx/Pagos20";
     private static readonly XNamespace Nomina12Ns = "http://www.sat.gob.mx/nomina12";
+    private static readonly XNamespace ImplocalNs = "http://www.sat.gob.mx/implocal";
 
     private const long MaxDocumentCharacters = 10_000_000;
 
@@ -146,10 +147,10 @@ public sealed class Cfdi40XmlParser : ICfdiParser
             RegimenFiscalReceptor: GetAttribute(receptorEl, "RegimenFiscalReceptor"),
             UsoCfdi: GetAttribute(receptorEl, "UsoCFDI"));
 
-        var complementoEl = root.Element(cfdiNs + "Complemento");
-        var uuid = ExtractUuid(complementoEl);
-        var pagos = ExtractPagos20(complementoEl);
-        var impuestos = ExtractImpuestos(root, cfdiNs, complementoEl, tipo);
+        IReadOnlyList<XElement> complementos = [.. root.Elements(cfdiNs + "Complemento")];
+        var uuid = ExtractUuid(complementos);
+        var pagos = ExtractPagos20(complementos);
+        var impuestos = ExtractImpuestos(root, cfdiNs, complementos, tipo);
 
         var comprobante = new CfdiComprobante(
             ArchivoOrigen: archivoOrigen,
@@ -175,25 +176,28 @@ public sealed class Cfdi40XmlParser : ICfdiParser
         return CfdiParseResult.Ok(comprobante);
     }
 
-    private static string? ExtractUuid(XElement? complementoEl)
+    private static string? ExtractUuid(IReadOnlyList<XElement> complementos)
     {
-        if (complementoEl is null)
+        foreach (var complementoEl in complementos)
         {
-            return null;
+            var tfd = complementoEl.Element(Tfd11Ns + "TimbreFiscalDigital")
+                ?? complementoEl.Elements().FirstOrDefault(
+                    static el => string.Equals(el.Name.LocalName, "TimbreFiscalDigital", StringComparison.Ordinal));
+
+            var rawUuid = tfd is not null ? GetAttribute(tfd, "UUID") : null;
+            if (!string.IsNullOrWhiteSpace(rawUuid))
+            {
+                return rawUuid.Trim().ToUpperInvariant();
+            }
         }
 
-        var tfd = complementoEl.Element(Tfd11Ns + "TimbreFiscalDigital")
-            ?? complementoEl.Elements().FirstOrDefault(
-                static el => string.Equals(el.Name.LocalName, "TimbreFiscalDigital", StringComparison.Ordinal));
-
-        var rawUuid = tfd is not null ? GetAttribute(tfd, "UUID") : null;
-        return string.IsNullOrWhiteSpace(rawUuid) ? null : rawUuid.Trim().ToUpperInvariant();
+        return null;
     }
 
     private static CfdiImpuestosResumen ExtractImpuestos(
         XElement root,
         XNamespace cfdiNs,
-        XElement? complementoEl,
+        IReadOnlyList<XElement> complementos,
         CfdiTipoComprobante tipo)
     {
         var impuestosEl = root.Element(cfdiNs + "Impuestos");
@@ -203,6 +207,8 @@ public sealed class Cfdi40XmlParser : ICfdiParser
         decimal ivaRetenido = 0m;
         decimal isrRetenido = 0m;
         decimal iepsTrasladado = 0m;
+        decimal impuestosLocalesTrasladados = 0m;
+        decimal impuestosLocalesRetenidos = 0m;
 
         if (impuestosEl is not null)
         {
@@ -254,63 +260,107 @@ public sealed class Cfdi40XmlParser : ICfdiParser
             }
         }
 
-        if (tipo == CfdiTipoComprobante.Nomina && isrRetenido == 0m && complementoEl is not null)
+        if (tipo == CfdiTipoComprobante.Nomina && isrRetenido == 0m)
         {
-            var nominaEl = complementoEl.Element(Nomina12Ns + "Nomina");
-            var deduccionesEl = nominaEl?.Element(Nomina12Ns + "Deducciones");
-            if (deduccionesEl is not null)
+            foreach (var complementoEl in complementos)
             {
-                if (TryParseDecimal(GetAttribute(deduccionesEl, "TotalImpuestosRetenidos").AsSpan(), out var nominaIsr)
-                    && nominaIsr > 0m)
+                var nominaEl = complementoEl.Element(Nomina12Ns + "Nomina");
+                var deduccionesEl = nominaEl?.Element(Nomina12Ns + "Deducciones");
+                if (deduccionesEl is not null)
                 {
-                    isrRetenido = nominaIsr;
-                    totalRetenidos = Math.Max(totalRetenidos, nominaIsr);
-                }
-                else
-                {
-                    foreach (var ded in deduccionesEl.Elements(Nomina12Ns + "Deduccion"))
+                    if (TryParseDecimal(GetAttribute(deduccionesEl, "TotalImpuestosRetenidos").AsSpan(), out var nominaIsr)
+                        && nominaIsr > 0m)
                     {
-                        var tipoDed = GetAttribute(ded, "TipoDeduccion").AsSpan().Trim();
-                        if (tipoDed.Equals("002".AsSpan(), StringComparison.Ordinal)
-                            && TryParseDecimal(GetAttribute(ded, "Importe").AsSpan(), out var imp))
+                        isrRetenido = nominaIsr;
+                        totalRetenidos = Math.Max(totalRetenidos, nominaIsr);
+                    }
+                    else
+                    {
+                        foreach (var ded in deduccionesEl.Elements(Nomina12Ns + "Deduccion"))
                         {
-                            isrRetenido += imp;
+                            var tipoDed = GetAttribute(ded, "TipoDeduccion").AsSpan().Trim();
+                            if (tipoDed.Equals("002".AsSpan(), StringComparison.Ordinal)
+                                && TryParseDecimal(GetAttribute(ded, "Importe").AsSpan(), out var imp))
+                            {
+                                isrRetenido += imp;
+                            }
                         }
+
+                        totalRetenidos = Math.Max(totalRetenidos, isrRetenido);
                     }
 
-                    totalRetenidos = Math.Max(totalRetenidos, isrRetenido);
+                    break;
                 }
             }
         }
 
-        if (tipo == CfdiTipoComprobante.Pago && complementoEl is not null)
+        if (tipo == CfdiTipoComprobante.Pago)
         {
-            var pagosEl = complementoEl.Element(Pago20Ns + "Pagos");
-            var totalesEl = pagosEl?.Element(Pago20Ns + "Totales");
-            if (totalesEl is not null)
+            foreach (var complementoEl in complementos)
             {
-                TryParseDecimal(GetAttribute(totalesEl, "TotalTrasladosImpuestoIVA16").AsSpan(), out var iva16);
-                TryParseDecimal(GetAttribute(totalesEl, "TotalTrasladosImpuestoIVA8").AsSpan(), out var iva8);
-                TryParseDecimal(GetAttribute(totalesEl, "TotalRetencionesIVA").AsSpan(), out var retIva);
-                TryParseDecimal(GetAttribute(totalesEl, "TotalRetencionesISR").AsSpan(), out var retIsr);
-
-                if (ivaTrasladado == 0m)
+                var pagosEl = complementoEl.Element(Pago20Ns + "Pagos");
+                var totalesEl = pagosEl?.Element(Pago20Ns + "Totales");
+                if (totalesEl is not null)
                 {
-                    ivaTrasladado = iva16 + iva8;
-                    totalTrasladados = Math.Max(totalTrasladados, ivaTrasladado);
+                    TryParseDecimal(GetAttribute(totalesEl, "TotalTrasladosImpuestoIVA16").AsSpan(), out var iva16);
+                    TryParseDecimal(GetAttribute(totalesEl, "TotalTrasladosImpuestoIVA8").AsSpan(), out var iva8);
+                    TryParseDecimal(GetAttribute(totalesEl, "TotalRetencionesIVA").AsSpan(), out var retIva);
+                    TryParseDecimal(GetAttribute(totalesEl, "TotalRetencionesISR").AsSpan(), out var retIsr);
+
+                    if (ivaTrasladado == 0m)
+                    {
+                        ivaTrasladado = iva16 + iva8;
+                        totalTrasladados = Math.Max(totalTrasladados, ivaTrasladado);
+                    }
+
+                    if (ivaRetenido == 0m)
+                    {
+                        ivaRetenido = retIva;
+                    }
+
+                    if (isrRetenido == 0m)
+                    {
+                        isrRetenido = retIsr;
+                    }
+
+                    totalRetenidos = Math.Max(totalRetenidos, ivaRetenido + isrRetenido);
+                }
+            }
+        }
+
+        foreach (var complementoEl in complementos)
+        {
+            foreach (var impLocalEl in complementoEl.Elements(ImplocalNs + "ImpuestosLocales"))
+            {
+                if (TryParseDecimal(GetAttribute(impLocalEl, "TotaldeTraslados").AsSpan(), out var totalLocalTras))
+                {
+                    impuestosLocalesTrasladados += totalLocalTras;
+                }
+                else
+                {
+                    foreach (var trasladoLocal in impLocalEl.Elements(ImplocalNs + "TrasladosLocales"))
+                    {
+                        if (TryParseDecimal(GetAttribute(trasladoLocal, "Importe").AsSpan(), out var importeLocal))
+                        {
+                            impuestosLocalesTrasladados += importeLocal;
+                        }
+                    }
                 }
 
-                if (ivaRetenido == 0m)
+                if (TryParseDecimal(GetAttribute(impLocalEl, "TotaldeRetenciones").AsSpan(), out var totalLocalRet))
                 {
-                    ivaRetenido = retIva;
+                    impuestosLocalesRetenidos += totalLocalRet;
                 }
-
-                if (isrRetenido == 0m)
+                else
                 {
-                    isrRetenido = retIsr;
+                    foreach (var retencionLocal in impLocalEl.Elements(ImplocalNs + "RetencionesLocales"))
+                    {
+                        if (TryParseDecimal(GetAttribute(retencionLocal, "Importe").AsSpan(), out var importeLocal))
+                        {
+                            impuestosLocalesRetenidos += importeLocal;
+                        }
+                    }
                 }
-
-                totalRetenidos = Math.Max(totalRetenidos, ivaRetenido + isrRetenido);
             }
         }
 
@@ -320,74 +370,76 @@ public sealed class Cfdi40XmlParser : ICfdiParser
             IvaTrasladado: ivaTrasladado,
             IvaRetenido: ivaRetenido,
             IsrRetenido: isrRetenido,
-            IepsTrasladado: iepsTrasladado);
+            IepsTrasladado: iepsTrasladado,
+            ImpuestosLocalesTrasladados: impuestosLocalesTrasladados,
+            ImpuestosLocalesRetenidos: impuestosLocalesRetenidos);
     }
 
-    private static IReadOnlyList<CfdiPagoResumen> ExtractPagos20(XElement? complementoEl)
+    private static IReadOnlyList<CfdiPagoResumen> ExtractPagos20(IReadOnlyList<XElement> complementos)
     {
-        if (complementoEl is null)
-        {
-            return [];
-        }
-
-        var pagosEl = complementoEl.Element(Pago20Ns + "Pagos");
-        if (pagosEl is null)
+        if (complementos.Count == 0)
         {
             return [];
         }
 
         var pagos = new List<CfdiPagoResumen>();
-        foreach (var pagoEl in pagosEl.Elements(Pago20Ns + "Pago"))
+        foreach (var complementoEl in complementos)
         {
-            TryParseDate(GetAttribute(pagoEl, "FechaPago").AsSpan(), out var fechaPago);
-            TryParseDecimal(GetAttribute(pagoEl, "Monto").AsSpan(), out var monto);
-            decimal? tipoCambioP = TryParseDecimal(GetAttribute(pagoEl, "TipoCambioP").AsSpan(), out var tcp)
-                ? tcp
-                : null;
-
-            var doctos = new List<CfdiPagoDoctoRelacionado>();
-            foreach (var dr in pagoEl.Elements(Pago20Ns + "DoctoRelacionado"))
+            foreach (var pagosEl in complementoEl.Elements(Pago20Ns + "Pagos"))
             {
-                var idDoc = GetAttribute(dr, "IdDocumento")?.Trim().ToUpperInvariant();
-                if (string.IsNullOrWhiteSpace(idDoc))
+                foreach (var pagoEl in pagosEl.Elements(Pago20Ns + "Pago"))
                 {
-                    continue;
+                    TryParseDate(GetAttribute(pagoEl, "FechaPago").AsSpan(), out var fechaPago);
+                    TryParseDecimal(GetAttribute(pagoEl, "Monto").AsSpan(), out var monto);
+                    decimal? tipoCambioP = TryParseDecimal(GetAttribute(pagoEl, "TipoCambioP").AsSpan(), out var tcp)
+                        ? tcp
+                        : null;
+
+                    var doctos = new List<CfdiPagoDoctoRelacionado>();
+                    foreach (var dr in pagoEl.Elements(Pago20Ns + "DoctoRelacionado"))
+                    {
+                        var idDoc = GetAttribute(dr, "IdDocumento")?.Trim().ToUpperInvariant();
+                        if (string.IsNullOrWhiteSpace(idDoc))
+                        {
+                            continue;
+                        }
+
+                        int? parcialidad = int.TryParse(
+                            GetAttribute(dr, "NumParcialidad").AsSpan().Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out var p)
+                            ? p
+                            : null;
+
+                        TryParseDecimal(GetAttribute(dr, "ImpSaldoAnt").AsSpan(), out var impSaldoAnt);
+                        TryParseDecimal(GetAttribute(dr, "ImpPagado").AsSpan(), out var impPagado);
+                        TryParseDecimal(GetAttribute(dr, "ImpSaldoInsoluto").AsSpan(), out var impSaldoInsoluto);
+                        decimal? equivalenciaDr = TryParseDecimal(GetAttribute(dr, "EquivalenciaDR").AsSpan(), out var eq)
+                            ? eq
+                            : null;
+
+                        doctos.Add(new CfdiPagoDoctoRelacionado(
+                            IdDocumento: idDoc,
+                            Serie: GetAttribute(dr, "Serie"),
+                            Folio: GetAttribute(dr, "Folio"),
+                            MonedaDr: GetAttribute(dr, "MonedaDR")?.Trim().ToUpperInvariant() ?? "MXN",
+                            NumParcialidad: parcialidad,
+                            ImpSaldoAnt: impSaldoAnt,
+                            ImpPagado: impPagado,
+                            ImpSaldoInsoluto: impSaldoInsoluto,
+                            EquivalenciaDr: equivalenciaDr));
+                    }
+
+                    pagos.Add(new CfdiPagoResumen(
+                        FechaPago: fechaPago,
+                        FormaDePagoP: GetAttribute(pagoEl, "FormaDePagoP")?.Trim() ?? string.Empty,
+                        MonedaP: GetAttribute(pagoEl, "MonedaP")?.Trim().ToUpperInvariant() ?? "MXN",
+                        Monto: monto,
+                        TipoCambioP: tipoCambioP,
+                        DoctosRelacionados: doctos));
                 }
-
-                int? parcialidad = int.TryParse(
-                    GetAttribute(dr, "NumParcialidad").AsSpan().Trim(),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out var p)
-                    ? p
-                    : null;
-
-                TryParseDecimal(GetAttribute(dr, "ImpSaldoAnt").AsSpan(), out var impSaldoAnt);
-                TryParseDecimal(GetAttribute(dr, "ImpPagado").AsSpan(), out var impPagado);
-                TryParseDecimal(GetAttribute(dr, "ImpSaldoInsoluto").AsSpan(), out var impSaldoInsoluto);
-                decimal? equivalenciaDr = TryParseDecimal(GetAttribute(dr, "EquivalenciaDR").AsSpan(), out var eq)
-                    ? eq
-                    : null;
-
-                doctos.Add(new CfdiPagoDoctoRelacionado(
-                    IdDocumento: idDoc,
-                    Serie: GetAttribute(dr, "Serie"),
-                    Folio: GetAttribute(dr, "Folio"),
-                    MonedaDr: GetAttribute(dr, "MonedaDR")?.Trim().ToUpperInvariant() ?? "MXN",
-                    NumParcialidad: parcialidad,
-                    ImpSaldoAnt: impSaldoAnt,
-                    ImpPagado: impPagado,
-                    ImpSaldoInsoluto: impSaldoInsoluto,
-                    EquivalenciaDr: equivalenciaDr));
             }
-
-            pagos.Add(new CfdiPagoResumen(
-                FechaPago: fechaPago,
-                FormaDePagoP: GetAttribute(pagoEl, "FormaDePagoP")?.Trim() ?? string.Empty,
-                MonedaP: GetAttribute(pagoEl, "MonedaP")?.Trim().ToUpperInvariant() ?? "MXN",
-                Monto: monto,
-                TipoCambioP: tipoCambioP,
-                DoctosRelacionados: doctos));
         }
 
         return pagos;
