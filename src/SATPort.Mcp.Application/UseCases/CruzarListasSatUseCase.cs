@@ -26,14 +26,32 @@ public sealed class CruzarListasSatUseCase(
         string? rutaCsvArt69 = null,
         IReadOnlyList<string>? rfcsAConsultar = null,
         bool incluirSubcarpetas = true,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<string>? rutasCsvArt69 = null)
     {
+        var csv69Raw = new List<string>();
+        if (!string.IsNullOrWhiteSpace(rutaCsvArt69))
+        {
+            csv69Raw.Add(rutaCsvArt69.Trim());
+        }
+
+        if (rutasCsvArt69 is not null)
+        {
+            foreach (var raw in rutasCsvArt69)
+            {
+                if (!string.IsNullOrWhiteSpace(raw))
+                {
+                    csv69Raw.Add(raw.Trim());
+                }
+            }
+        }
+
         var tieneCsv69B = !string.IsNullOrWhiteSpace(rutaCsvArt69B);
-        var tieneCsv69 = !string.IsNullOrWhiteSpace(rutaCsvArt69);
+        var tieneCsv69 = csv69Raw.Count > 0;
         if (!tieneCsv69B && !tieneCsv69)
         {
             throw new ArgumentException(
-                "Debe proporcionar al menos una ruta de archivo CSV oficial del SAT (rutaCsvArt69B o rutaCsvArt69).");
+                "Debe proporcionar al menos una ruta de archivo CSV oficial del SAT (rutaCsvArt69B, rutaCsvArt69 o rutasCsvArt69).");
         }
 
         var tieneOrigenCfdi = !string.IsNullOrWhiteSpace(rutaOrigenCfdi);
@@ -63,17 +81,45 @@ public sealed class CruzarListasSatUseCase(
             totalRegistros69B = dict69B.Values.Sum(static lista => lista.Count);
         }
 
-        string? normalizedCsv69 = null;
-        IReadOnlyDictionary<string, IReadOnlyList<RegistroArt69>> dict69 =
-            new Dictionary<string, IReadOnlyList<RegistroArt69>>(StringComparer.OrdinalIgnoreCase);
+        var normalizedCsv69List = new List<string>();
+        var mergedDict69 = new Dictionary<string, List<RegistroArt69>>(StringComparer.OrdinalIgnoreCase);
         var totalRegistros69 = 0;
 
         if (tieneCsv69)
         {
-            normalizedCsv69 = directoryAccessGuard.ValidateAndNormalizeFile(rutaCsvArt69!);
-            dict69 = listasReader.LeerArt69(normalizedCsv69, cancellationToken);
-            totalRegistros69 = dict69.Values.Sum(static lista => lista.Count);
+            var seenPaths = new HashSet<string>(
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+            foreach (var rawPath in csv69Raw)
+            {
+                var normalizedPath = directoryAccessGuard.ValidateAndNormalizeFile(rawPath);
+                if (!seenPaths.Add(normalizedPath))
+                {
+                    continue;
+                }
+
+                normalizedCsv69List.Add(normalizedPath);
+                var partial = listasReader.LeerArt69(normalizedPath, cancellationToken);
+                foreach (var (rfc, registros) in partial)
+                {
+                    if (!mergedDict69.TryGetValue(rfc, out var bucket))
+                    {
+                        bucket = [];
+                        mergedDict69[rfc] = bucket;
+                    }
+
+                    bucket.AddRange(registros);
+                    totalRegistros69 += registros.Count;
+                }
+            }
         }
+
+        string? normalizedCsv69 = normalizedCsv69List.Count > 0 ? normalizedCsv69List[0] : null;
+        IReadOnlyDictionary<string, IReadOnlyList<RegistroArt69>> dict69 =
+            mergedDict69.ToDictionary(
+                static kv => kv.Key,
+                static kv => (IReadOnlyList<RegistroArt69>)kv.Value,
+                StringComparer.OrdinalIgnoreCase);
 
         var rfcStats = new Dictionary<string, RfcExposicion>(StringComparer.OrdinalIgnoreCase);
         var erroresLectura = new List<ArchivoCfdiError>();
@@ -263,7 +309,8 @@ public sealed class CruzarListasSatUseCase(
             TotalAlertasInformativas: alertasInformativas,
             TiempoProcesamientoMs: elapsedMs,
             Coincidencias: ordenadas,
-            ErroresLectura: erroresLectura);
+            ErroresLectura: erroresLectura,
+            RutasCsvArt69: normalizedCsv69List);
     }
 
     private static bool IsRfcGenerico(string rfc) =>

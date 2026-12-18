@@ -47,4 +47,5 @@ public sealed record CruceListasSatResultado(
     int TotalAlertasInformativas,
     long TiempoProcesamientoMs,
     IReadOnlyList<CoincidenciaListaSat> Coincidencias,
-    IReadOnlyList<ArchivoCfdiError> ErroresLectura);
+    IReadOnlyList<ArchivoCfdiError> ErroresLectura,
+    IReadOnlyList<string>? RutasCsvArt69 = null);

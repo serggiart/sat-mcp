@@ -46,13 +46,16 @@ public sealed class SatListasTools(
         IReadOnlyList<string>? rfcsAConsultar = null,
         [Description("Si rutaOrigenCfdi es un directorio, recorre subcarpetas recursivamente. Por defecto true.")]
         bool incluirSubcarpetas = true,
+        [Description("Lista opcional de múltiples archivos CSV oficiales del SAT Art. 69 (p. ej. Firmes.csv, No_localizados.csv, Exigibles.csv) para cruzar en una sola pasada.")]
+        IReadOnlyList<string>? rutasCsvArt69 = null,
         CancellationToken cancellationToken = default)
     {
         logger.LogInformation(
-            "Iniciando cruce local de listas SAT (origenCfdi={Origen}, csv69B={Csv69B}, csv69={Csv69}, rfcsDirectos={Count})",
+            "Iniciando cruce local de listas SAT (origenCfdi={Origen}, csv69B={Csv69B}, csv69={Csv69}, csv69Multi={Csv69Multi}, rfcsDirectos={Count})",
             rutaOrigenCfdi ?? "(ninguno)",
             rutaCsvArt69B ?? "(ninguno)",
             rutaCsvArt69 ?? "(ninguno)",
+            rutasCsvArt69?.Count ?? 0,
             rfcsAConsultar?.Count ?? 0);
 
         try
@@ -63,7 +66,8 @@ public sealed class SatListasTools(
                 rutaCsvArt69: rutaCsvArt69,
                 rfcsAConsultar: rfcsAConsultar,
                 incluirSubcarpetas: incluirSubcarpetas,
-                cancellationToken: cancellationToken);
+                cancellationToken: cancellationToken,
+                rutasCsvArt69: rutasCsvArt69);
 
             var scrubbed = McpResponseScrubber.Scrub(resultado, pseudonymizer, rfcsAConsultar);
 

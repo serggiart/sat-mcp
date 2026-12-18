@@ -211,6 +211,37 @@ public sealed class SatListasCsvReaderAndUseCaseTests : IDisposable
         Assert.Throws<UnauthorizedAccessException>(() => useCase.Ejecutar(rutaOrigenCfdi: "/etc", rutaCsvArt69B: csv69B));
     }
 
+    [Fact]
+    public void CruzarListasSat_MultiplesCsvArt69_DeduplicaRutasYCombinaSupuestosEnUnaPasada()
+    {
+        var csvFirmes = Path.Combine(_tempDir, "Firmes.csv");
+        var csvNoLoc = Path.Combine(_tempDir, "No_localizados.csv");
+        var csvExig = Path.Combine(_tempDir, "Exigibles.csv");
+        File.WriteAllText(csvFirmes, "RFC,RAZON SOCIAL,SUPUESTO\nEKU9003173C9,EMPRESA UNO,FIRMES\n", Encoding.UTF8);
+        File.WriteAllText(csvNoLoc, "RFC,RAZON SOCIAL,SUPUESTO\nEKU9003173C9,EMPRESA UNO,NO LOCALIZADOS\nAAA010101AAA,EMPRESA DOS,NO LOCALIZADOS\n", Encoding.UTF8);
+        File.WriteAllText(csvExig, "RFC,RAZON SOCIAL,SUPUESTO\nURE180429TM6,EMPRESA TRES,EXIGIBLES\n", Encoding.UTF8);
+
+        var secOpts = new SatPortSecurityOptions { AllowedDirectories = [_tempDir] };
+        var useCase = new CruzarListasSatUseCase(
+            new AllowedDirectoryGuard(secOpts),
+            new FileSystemCfdiReader(secOpts),
+            new Cfdi40XmlParser(),
+            new SatListasCsvReader(secOpts));
+
+        // Combina rutaCsvArt69 + rutasCsvArt69 (con duplicado intencional de Firmes.csv)
+        var res = useCase.Ejecutar(
+            rutaCsvArt69: csvFirmes,
+            rutasCsvArt69: [csvFirmes, csvNoLoc, csvExig],
+            rfcsAConsultar: ["EKU9003173C9", "AAA010101AAA", "URE180429TM6"]);
+
+        Assert.NotNull(res.RutasCsvArt69);
+        Assert.Equal(3, res.RutasCsvArt69!.Count);
+        Assert.Equal(4, res.TotalRegistrosArt69Cargados);
+        Assert.Equal(4, res.TotalCoincidencias);
+        Assert.Equal(2, res.TotalAlertasAltas);   // 2 No localizados
+        Assert.Equal(2, res.TotalAlertasMedias);  // Firmes + Exigibles
+    }
+
     private static string BuildCfdi(string uuid, string rfcEmisor, string rfcReceptor, string total) =>
         $"""
         <?xml version="1.0" encoding="utf-8"?>
